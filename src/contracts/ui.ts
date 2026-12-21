@@ -8,6 +8,7 @@ import type { Block, ExperimentParams, Id } from './types';
 export interface NavigationApi {
   openResearch(pageId: Id): void;
   openConcept(conceptId: Id): void;
+  openGraph(): void;
   openSources(): void;
   openEvidence(evidenceId: Id, from?: 'research' | 'graph' | 'wiki'): void;
   openChangePreview(changeSetId: Id): void;
@@ -31,6 +32,7 @@ export interface BlockRendererProps {
 export type Route =
   | { name: 'research'; pageId: Id }
   | { name: 'concept'; conceptId: Id }
+  | { name: 'graph' }
   | { name: 'sources' }
   | { name: 'notFound'; hash: string };
 

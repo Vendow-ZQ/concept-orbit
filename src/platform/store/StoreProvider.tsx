@@ -14,7 +14,7 @@ import type { DependencyList, ReactNode } from 'react';
 import { STORE_CHANGED_EVENT, type SeedBundle, type Store } from '../../contracts';
 import { IdbStore } from './idbStore';
 import { MemoryStore } from './memoryStore';
-import { seedIfEmpty } from './seedIfEmpty';
+import { seedIfEmpty, syncSeed } from './seedIfEmpty';
 
 export interface StoreContextValue {
   store: Store;
@@ -41,12 +41,14 @@ async function initializeStore(
 ): Promise<StoreContextValue> {
   try {
     await seedIfEmpty(initial, seed);
+    await syncSeed(initial, seed);
     return { store: initial, ready: true, usingFallback: false, error: null };
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : String(err);
     const fallback = createFallbackStore ? createFallbackStore() : new MemoryStore();
     try {
       await seedIfEmpty(fallback, seed);
+      await syncSeed(fallback, seed);
     } catch {
       // 内存实现不应失败；若种子数据非法仍允许界面以降级态继续
     }

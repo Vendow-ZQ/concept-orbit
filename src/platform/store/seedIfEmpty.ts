@@ -28,6 +28,49 @@ export async function seedIfEmpty(store: Store, seed: SeedBundle): Promise<boole
   return true;
 }
 
+/**
+ * 非破坏式增量同步种子：
+ * - 缺失的 source / evidence / concept / relation 补入；
+ * - 仍由种子维护且未编辑（updatedBy=seed、revision=1）的旧概念升级为最新富内容；
+ * - 用户已编辑或导入确认过的概念不覆盖。
+ */
+export async function syncSeed(store: Store, seed: SeedBundle): Promise<void> {
+  await store.init();
+  const [sources, evidences, concepts, relations] = await Promise.all([
+    store.getSources(),
+    store.getEvidence(),
+    store.getConcepts(),
+    store.getRelations(),
+  ]);
+  const sourceIds = new Set(sources.map((item) => item.id));
+  const evidenceIds = new Set(evidences.map((item) => item.id));
+  const conceptById = new Map(concepts.map((item) => [item.id, item]));
+  const relationIds = new Set(relations.map((item) => item.id));
+
+  for (const source of seed.sources) {
+    if (!sourceIds.has(source.id)) await store.putSource(source);
+  }
+  for (const evidence of seed.evidences) {
+    if (!evidenceIds.has(evidence.id)) await store.putEvidence(evidence);
+  }
+  for (const concept of seed.concepts) {
+    const existing = conceptById.get(concept.id);
+    if (!existing) {
+      await store.putConcept(concept);
+    } else if (
+      existing.wiki.updatedBy === 'seed' &&
+      existing.wiki.revision === 1 &&
+      (!existing.wiki.resources || existing.wiki.resources.length === 0)
+    ) {
+      // 旧版种子词条升级为富内容；已升级或用户编辑过的词条不覆盖
+      await store.putConcept(concept);
+    }
+  }
+  for (const relation of seed.relations) {
+    if (!relationIds.has(relation.id)) await store.putRelation(relation);
+  }
+}
+
 /** 仅调试/测试/重置演示用 */
 export async function resetDemo(store: Store, seed: SeedBundle): Promise<void> {
   await store.clearAll();

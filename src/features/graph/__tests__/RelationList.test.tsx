@@ -55,7 +55,10 @@ describe('RelationList', () => {
     );
     expect(onOpenConcept).toHaveBeenCalledWith('attention');
 
-    fireEvent.click(prereqGroup.querySelector('.graph-citation')!);
+    const attentionPrereq = prereqGroup.querySelector(
+      '[data-relation-id="rel-softmax-prereq-attention"]'
+    ) as HTMLElement;
+    fireEvent.click(attentionPrereq.querySelector('.graph-citation')!);
     expect(onOpenEvidence).toHaveBeenCalledWith('ev-cs336-attn-softmax', 'graph');
 
     const usagesGroup = container.querySelector('[data-group="usages"]') as HTMLElement;
@@ -89,14 +92,15 @@ describe('RelationList', () => {
     );
     expect(container.querySelector('[data-group="prereq"]')).not.toBeNull();
     expect(container.querySelector('[data-group="related"]')).toBeNull();
-    expect(container.querySelectorAll('.graph-node')).toHaveLength(2);
+    // 前置：Softmax 中心 + Attention + Logits
+    expect(container.querySelectorAll('.graph-node')).toHaveLength(3);
 
     fireEvent.click(screen.getByRole('button', { name: '相关' }));
     await waitFor(() => expect(container.querySelector('[data-group="related"]')).not.toBeNull());
     expect(container.querySelector('[data-group="prereq"]')).toBeNull();
     expect(container.querySelector('[data-group="applies"]')).toBeNull();
-    // 相关边是 Attention ↔ 温度采样（邻居间边），中心仍在
-    expect(container.querySelectorAll('.graph-node')).toHaveLength(3);
+    // 相关边把 Softmax 的 6 个一跳邻居全部连成可见子图
+    expect(container.querySelectorAll('.graph-node')).toHaveLength(6);
   });
 
   it('确认新增关系后列表同步可见，重复关系只出现一次', async () => {

@@ -2,7 +2,7 @@ import { ResearchView } from './features/research';
 import { AppShell } from './features/shell/AppShell';
 import { NavigationProvider, useNavigation } from './features/shell/NavigationProvider';
 import { NotFoundPlaceholder } from './features/shell/PlaceholderViews';
-import { SourcesView, WikiView } from './features/wiki';
+import { KnowledgeGraphView, SourcesView, WikiView } from './features/wiki';
 import { StoreProvider } from './platform/store/StoreProvider';
 import { seedBundle } from './seed';
 
@@ -13,6 +13,8 @@ function RouteOutlet() {
       return <ResearchView pageId={route.pageId} />;
     case 'concept':
       return <WikiView conceptId={route.conceptId} />;
+    case 'graph':
+      return <KnowledgeGraphView />;
     case 'sources':
       return <SourcesView />;
     default:

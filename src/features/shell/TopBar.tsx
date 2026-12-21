@@ -7,6 +7,8 @@ function routeLabel(route: Route): string {
       return `研究页 · ${route.pageId}`;
     case 'concept':
       return `概念 · ${route.conceptId}`;
+    case 'graph':
+      return '知识图谱';
     case 'sources':
       return '资料';
     default:

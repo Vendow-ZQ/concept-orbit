@@ -15,6 +15,13 @@
   --right-panel: 340px;
   --top-bar: 52px;
 
+  /* 知识图谱 / 词条分组色（由主色派生，仅用于分类与图谱节点） */
+  --kg-foundation: #0e7c86;
+  --kg-attention: #d97706;
+  --kg-architecture: #7c3aed;
+  --kg-generation: #b42318;
+  --kg-training: #2563eb;
+
   /* 派生令牌（仅用变量组合，不引入新色值） */
   --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
   --shadow-panel: 0 12px 32px rgba(30, 35, 40, 0.16);

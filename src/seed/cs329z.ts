@@ -53,6 +53,36 @@ export const cs329zSource: Source = {
       label: 'L02 · 4.2 KV Cache 与 Attention',
       text: '在标准 Attention 中，每次 Decode 时，新 Token 的 Query 仍然需要与历史的 Keys 进行匹配，并使用历史 Values 得到输出。',
     },
+    {
+      id: 'cs329z-l02-language-model',
+      sourceId: 'cs329z-l02',
+      label: 'L02 · 1.2 Logits 与语言模型',
+      text: '模型并不是直接从某个数据库里面查出 Paris，也不是在参数中找到一条完整的句子。模型会进行一系列矩阵计算，最终为词表 Vocabulary 中的每一个 Token 输出一个分数。\n\n这些原始分数被称为 Logits。',
+    },
+    {
+      id: 'cs329z-l02-autoregressive',
+      sourceId: 'cs329z-l02',
+      label: 'L02 · 1.2 Autoregressive Generation',
+      text: '选择完毕之后，被选中的 Token 会被追加到原有序列，成为下一步计算的输入。\n\n这就是 Autoregressive Generation（自回归生成）。',
+    },
+    {
+      id: 'cs329z-l02-decoding',
+      sourceId: 'cs329z-l02',
+      label: 'L02 · 1.3 Sampling 与解码参数',
+      text: 'Sampling（采样）不一定选择概率最高的 Token，而是根据概率分布进行随机抽取。\n\nTemperature、Top-k 和 Top-p 都是用于控制这种生成行为的常见参数。',
+    },
+    {
+      id: 'cs329z-l02-cross-entropy',
+      sourceId: 'cs329z-l02',
+      label: 'L02 · 3.1 Cross-Entropy Loss 与 Perplexity',
+      text: 'L = −ln(0.50) ≈ 0.693\n\n对于一整段文本，Perplexity 反映模型对真实 Token 序列的平均预测困惑程度。',
+    },
+    {
+      id: 'cs329z-l02-attention-role',
+      sourceId: 'cs329z-l02',
+      label: 'L02 · 2.2 Attention 的作用与 Transformer Block',
+      text: 'Attention 不是简单地从上下文复制文字，而是在学习如何将其他位置的信息，以不同权重融合进当前位置的表示之中。\n\n而一个 Transformer Block 不只有 Attention。它还包含 FFN（前馈神经网络）、Residual Connection（残差连接）以及 Normalization（归一化）等组件。',
+    },
   ],
 };
 
@@ -101,5 +131,43 @@ export const cs329zEvidences: Evidence[] = [
     segmentId: 'cs329z-l02-kv-cache',
     quote:
       '在标准 Attention 中，每次 Decode 时，新 Token 的 Query 仍然需要与历史的 Keys 进行匹配，并使用历史 Values 得到输出。',
+  },
+  {
+    id: 'ev-cs329z-logits',
+    sourceId: 'cs329z-l02',
+    segmentId: 'cs329z-l02-language-model',
+    quote:
+      '模型会进行一系列矩阵计算，最终为词表 Vocabulary 中的每一个 Token 输出一个分数。',
+  },
+  {
+    id: 'ev-cs329z-autoregressive',
+    sourceId: 'cs329z-l02',
+    segmentId: 'cs329z-l02-autoregressive',
+    quote: '选择完毕之后，被选中的 Token 会被追加到原有序列，成为下一步计算的输入。',
+  },
+  {
+    id: 'ev-cs329z-sampling',
+    sourceId: 'cs329z-l02',
+    segmentId: 'cs329z-l02-decoding',
+    quote: 'Sampling（采样）不一定选择概率最高的 Token，而是根据概率分布进行随机抽取。',
+  },
+  {
+    id: 'ev-cs329z-decoding-params',
+    sourceId: 'cs329z-l02',
+    segmentId: 'cs329z-l02-decoding',
+    quote: 'Temperature、Top-k 和 Top-p 都是用于控制这种生成行为的常见参数。',
+  },
+  {
+    id: 'ev-cs329z-cross-entropy',
+    sourceId: 'cs329z-l02',
+    segmentId: 'cs329z-l02-cross-entropy',
+    quote: '对于一整段文本，Perplexity 反映模型对真实 Token 序列的平均预测困惑程度。',
+  },
+  {
+    id: 'ev-cs329z-attention-role',
+    sourceId: 'cs329z-l02',
+    segmentId: 'cs329z-l02-attention-role',
+    quote:
+      'Attention 不是简单地从上下文复制文字，而是在学习如何将其他位置的信息，以不同权重融合进当前位置的表示之中。',
   },
 ];

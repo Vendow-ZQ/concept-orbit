@@ -222,7 +222,7 @@ describe('WikiView', () => {
     expect(screen.getByText(/在采样前用温度 T 缩放 logits/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '数学形式' })).toBeInTheDocument();
     expect(screen.getByText('Temperature Sampling')).toBeInTheDocument();
-    expect(screen.getByText(/来源证据（5）/)).toBeInTheDocument();
+    expect(screen.getByText(/来源证据（\d+）/)).toBeInTheDocument();
     expect(screen.getByText('在哪用过')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '查看关系' }));

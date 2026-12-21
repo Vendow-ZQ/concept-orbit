@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Attention 计算流程</title>
+  <desc id="desc">Q、K、V 经过点积、缩放、掩码、Softmax 与加权求和得到输出</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0e7c86"/>
+    </marker>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#faf7f1"/>
+      <stop offset="1" stop-color="#f1ece2"/>
+    </linearGradient>
+    <style>
+      .t { font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #1e2328; }
+      .m { font-family: 'SF Mono', Menlo, monospace; fill: #1e2328; }
+      .muted { fill: #5b6470; }
+      .box { fill: #ffffff; stroke: #e6e0d4; stroke-width: 1.5; rx: 12; }
+      .accent { fill: #0e7c86; }
+      .accent-soft { fill: #e3f1f2; stroke: #0e7c86; stroke-width: 1.5; }
+      .warm { fill: #fff4e5; stroke: #d97706; stroke-width: 1.5; }
+      .line { stroke: #0e7c86; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1200" height="560" fill="url(#bg)"/>
+  <text x="56" y="58" class="t" font-size="24" font-weight="700">一次 Scaled Dot-Product Attention</text>
+  <text x="56" y="86" class="t muted" font-size="14">输入 X 投影出 Q、K、V；打分 → 缩放 → 掩码 → 逐行 Softmax → 加权求和</text>
+
+  <!-- X -->
+  <rect x="56" y="230" width="130" height="82" class="box"/>
+  <text x="121" y="264" class="m" font-size="20" text-anchor="middle" font-weight="700">X</text>
+  <text x="121" y="290" class="t muted" font-size="12" text-anchor="middle">[B, S, d_model]</text>
+
+  <!-- Q K V -->
+  <rect x="246" y="130" width="142" height="66" class="accent-soft"/>
+  <text x="317" y="158" class="m" font-size="18" text-anchor="middle" font-weight="700">Q = XW_Q</text>
+  <text x="317" y="180" class="t muted" font-size="12" text-anchor="middle">我当前需要什么？</text>
+
+  <rect x="246" y="238" width="142" height="66" class="accent-soft"/>
+  <text x="317" y="266" class="m" font-size="18" text-anchor="middle" font-weight="700">K = XW_K</text>
+  <text x="317" y="288" class="t muted" font-size="12" text-anchor="middle">我有哪些匹配特征？</text>
+
+  <rect x="246" y="346" width="142" height="66" class="accent-soft"/>
+  <text x="317" y="374" class="m" font-size="18" text-anchor="middle" font-weight="700">V = XW_V</text>
+  <text x="317" y="396" class="t muted" font-size="12" text-anchor="middle">被关注时提供什么？</text>
+
+  <path d="M 186 258 C 214 258 214 163 246 163" class="line"/>
+  <path d="M 186 271 L 246 271" class="line"/>
+  <path d="M 186 284 C 214 284 214 379 246 379" class="line"/>
+
+  <!-- Scores -->
+  <rect x="456" y="166" width="186" height="98" class="box"/>
+  <text x="549" y="198" class="m" font-size="18" text-anchor="middle" font-weight="700">S = QKᵀ / √d_k</text>
+  <text x="549" y="224" class="t muted" font-size="12" text-anchor="middle">缩放点积分数</text>
+  <text x="549" y="246" class="t muted" font-size="12" text-anchor="middle">+ Mask（可选）</text>
+
+  <path d="M 388 163 C 414 163 430 190 456 196" class="line"/>
+  <path d="M 388 271 L 456 222" class="line"/>
+
+  <!-- Softmax -->
+  <rect x="704" y="166" width="166" height="98" class="warm"/>
+  <text x="787" y="198" class="m" font-size="18" text-anchor="middle" font-weight="700">Softmax</text>
+  <text x="787" y="224" class="t muted" font-size="12" text-anchor="middle">逐行归一化</text>
+  <text x="787" y="246" class="t muted" font-size="12" text-anchor="middle">权重总和 = 1</text>
+  <path d="M 642 215 L 704 215" class="line"/>
+
+  <!-- Weights * V -->
+  <rect x="932" y="166" width="196" height="98" class="box"/>
+  <text x="1030" y="198" class="m" font-size="18" text-anchor="middle" font-weight="700">A · V</text>
+  <text x="1030" y="224" class="t muted" font-size="12" text-anchor="middle">对 Value 加权求和</text>
+  <text x="1030" y="246" class="t muted" font-size="12" text-anchor="middle">输出 [B, S, d_v]</text>
+  <path d="M 870 215 L 932 215" class="line"/>
+  <path d="M 388 379 C 540 470 850 420 970 264" class="line"/>
+
+  <!-- bottom note -->
+  <rect x="456" y="408" width="672" height="92" class="box"/>
+  <text x="482" y="440" class="t" font-size="14" font-weight="600">直觉：Query 与每个 Key 打分，Softmax 把分数变成权重，再按权重汇总 Value。</text>
+  <text x="482" y="468" class="t muted" font-size="13">因果注意力中，Mask 把未来位置的分数置为 -∞，Softmax 后权重为 0。</text>
+  <text x="482" y="488" class="t muted" font-size="12">公式：Attention(Q, K, V) = softmax(QKᵀ / √d_k + M) V</text>
+</svg>

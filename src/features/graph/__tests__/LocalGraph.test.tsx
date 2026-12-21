@@ -20,8 +20,10 @@ describe('LocalGraph', () => {
 
     expect(screen.getByText('Attention')).toBeInTheDocument();
     expect(screen.getByText('温度采样')).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-node-id]')).toHaveLength(3);
-    expect(container.querySelectorAll('[data-edge-id]')).toHaveLength(3);
+    // 扩展后的种子：Softmax 的一跳邻居包含 Attention、温度采样、Logits、交叉熵损失、语言模型
+    expect(container.querySelectorAll('[data-node-id]')).toHaveLength(6);
+    // 6 个可见节点之间的诱导子图共 10 条边
+    expect(container.querySelectorAll('[data-edge-id]')).toHaveLength(10);
 
     const prereqEdge = container.querySelector(
       '[data-edge-id="rel-softmax-prereq-attention"] .graph-edge__line'
@@ -45,14 +47,14 @@ describe('LocalGraph', () => {
     const beforeY = nodeEl(container, 'attention').getAttribute('data-y');
 
     fireEvent.click(screen.getByRole('button', { name: '前置' }));
-    await waitFor(() => expect(container.querySelectorAll('[data-node-id]')).toHaveLength(2));
+    await waitFor(() => expect(container.querySelectorAll('[data-node-id]')).toHaveLength(3));
     expect(nodeEl(container, 'attention').getAttribute('data-x')).toBe(beforeX);
     expect(nodeEl(container, 'attention').getAttribute('data-y')).toBe(beforeY);
     expect(container.querySelector('[data-node-id="temperature-sampling"]')).toBeNull();
-    expect(container.querySelectorAll('[data-edge-id]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-edge-id]')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: '全部' }));
-    await waitFor(() => expect(container.querySelectorAll('[data-node-id]')).toHaveLength(3));
+    await waitFor(() => expect(container.querySelectorAll('[data-node-id]')).toHaveLength(6));
   });
 
   it('点击节点切换中心并调用 onOpenConcept；返回恢复此前焦点与筛选', async () => {
@@ -69,7 +71,7 @@ describe('LocalGraph', () => {
     await waitFor(() => expect(screen.getByText('Softmax')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '前置' }));
-    await waitFor(() => expect(container.querySelectorAll('[data-node-id]')).toHaveLength(2));
+    await waitFor(() => expect(container.querySelectorAll('[data-node-id]')).toHaveLength(3));
 
     fireEvent.click(nodeEl(container, 'attention'));
     expect(onOpenConcept).toHaveBeenCalledWith('attention');
@@ -86,7 +88,7 @@ describe('LocalGraph', () => {
     );
     // 返回后筛选恢复为「前置」
     expect(screen.getByRole('button', { name: '前置' })).toHaveAttribute('aria-pressed', 'true');
-    expect(container.querySelectorAll('[data-node-id]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-node-id]')).toHaveLength(3);
   });
 
   it('键盘聚焦节点高亮相邻边，Enter 打开节点', async () => {
@@ -152,7 +154,7 @@ describe('LocalGraph', () => {
       <LocalGraph conceptId="softmax" store={store} onOpenConcept={vi.fn()} onOpenEvidence={vi.fn()} />
     );
     await waitFor(() => expect(screen.getByText('Softmax')).toBeInTheDocument());
-    expect(container.querySelectorAll('[data-edge-id]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-edge-id]')).toHaveLength(10);
 
     await act(async () => {
       await store.putRelation(

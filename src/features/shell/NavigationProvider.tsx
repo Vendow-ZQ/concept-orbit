@@ -42,6 +42,9 @@ export function parseHash(hash: string): Route {
   if (parts[0] === 'concept' && parts[1]) {
     return { name: 'concept', conceptId: safeDecode(parts[1]) };
   }
+  if (parts[0] === 'graph') {
+    return { name: 'graph' };
+  }
   if (parts[0] === 'sources') {
     return { name: 'sources' };
   }
@@ -174,6 +177,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     [navigate]
   );
 
+  const openGraph = useCallback(() => navigate('#/graph'), [navigate]);
+
   const openSources = useCallback(() => navigate('#/sources'), [navigate]);
 
   const openPanel = useCallback((next: PanelDescriptor) => {
@@ -240,6 +245,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       returnStackDepth,
       openResearch,
       openConcept,
+      openGraph,
       openSources,
       openEvidence,
       openChangePreview,
@@ -253,6 +259,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       returnStackDepth,
       openResearch,
       openConcept,
+      openGraph,
       openSources,
       openEvidence,
       openChangePreview,

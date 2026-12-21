@@ -4,6 +4,8 @@ import './wiki.css';
 
 export { WikiView } from './WikiView';
 export type { WikiViewProps } from './WikiView';
+export { KnowledgeGraphView } from './KnowledgeGraph';
+export type { KnowledgeGraphViewProps } from './KnowledgeGraph';
 export { SourcesView } from './SourcesView';
 export type { SourcesViewProps } from './SourcesView';
 export { ImportDialog } from './ImportDialog';

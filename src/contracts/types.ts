@@ -29,9 +29,65 @@ export interface Evidence {
   quote: string; // 必须是 segment.text 的连续子串
 }
 
+export type ResourceKind = 'local' | 'web' | 'github' | 'youtube' | 'paper';
+
+export interface ConceptResource {
+  id: string;
+  kind: ResourceKind;
+  title: string;
+  href?: string; // 外部链接或内部 hash 链接（#/...）
+  meta?: string; // 如 CS336 · L03 / karpathy/nanoGPT
+  description?: string;
+  evidenceId?: Id; // 本地文件：点击打开对应旁证
+}
+
+export type ConceptGroup = 'foundation' | 'attention' | 'architecture' | 'generation' | 'training';
+
+// 富内容块：供概念 Wiki 的 Notion 风格页面与 Intelligent UI 渲染
+export type WikiBlock =
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'heading'; text: string; level?: 2 | 3 }
+  | { kind: 'list'; ordered?: boolean; items: string[] }
+  | { kind: 'quote'; text: string; cite?: string }
+  | { kind: 'callout'; variant?: 'insight' | 'tip' | 'warning'; title?: string; text: string }
+  | { kind: 'formula'; latex: string; caption?: string }
+  | {
+      kind: 'table';
+      caption?: string;
+      headers: string[];
+      rows: string[][];
+      highlightColumn?: number;
+    }
+  | { kind: 'image'; src: string; alt: string; caption?: string; href?: string }
+  | {
+      kind: 'youtube';
+      videoId: string;
+      title: string;
+      channel?: string;
+      url?: string;
+      caption?: string;
+    }
+  | {
+      kind: 'notebook';
+      language: 'javascript' | 'python';
+      code: string;
+      title?: string;
+      runnable?: boolean;
+      caption?: string;
+    }
+  | {
+      kind: 'functionLab';
+      demo: 'softmax-temperature' | 'attention-scaling';
+      title?: string;
+      caption?: string;
+    }
+  | { kind: 'conceptLinks'; title?: string; conceptIds: Id[] }
+  | { kind: 'divider' };
+
 export interface WikiSection {
   heading: string;
   body: string;
+  blocks?: WikiBlock[];
 }
 
 export interface WikiDoc {
@@ -40,6 +96,7 @@ export interface WikiDoc {
   revision: number; // 每次确认更新 +1
   updatedAt: string; // ISO
   updatedBy: 'seed' | 'user' | 'model';
+  resources?: ConceptResource[]; // 右侧栏：本地文件、网络链接、GitHub 引用等
 }
 
 export interface Concept {
@@ -47,6 +104,8 @@ export interface Concept {
   name: string;
   aliases: string[];
   wiki: WikiDoc;
+  group?: ConceptGroup;
+  icon?: string; // 词条短标识（1–3 字符）
 }
 
 // prereq: from(基础) -> to(依赖它的概念)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   STORE_CHANGED_EVENT,
   type Concept,
@@ -13,6 +13,7 @@ export function LeftNav() {
   const { route } = useNavigation();
   const [pages, setPages] = useState<ResearchPage[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
+  const [filter, setFilter] = useState('');
 
   useEffect(() => {
     if (!ready) return;
@@ -35,8 +36,39 @@ export function LeftNav() {
     };
   }, [store, ready]);
 
+  const filteredConcepts = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    if (!query) return concepts;
+    return concepts.filter((concept) =>
+      [concept.name, ...concept.aliases, concept.wiki.summary]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    );
+  }, [concepts, filter]);
+
   return (
     <nav className="left-nav" aria-label="主导航">
+      <div className="left-nav__section">
+        <p className="left-nav__heading">探索</p>
+        <ul className="left-nav__list">
+          <li>
+            <a
+              className={`left-nav__link left-nav__link--graph${
+                route.name === 'graph' ? ' left-nav__link--active' : ''
+              }`}
+              href="#/graph"
+              aria-current={route.name === 'graph' ? 'page' : undefined}
+            >
+              <span className="left-nav__glyph" aria-hidden="true">
+                ◎
+              </span>
+              知识图谱
+            </a>
+          </li>
+        </ul>
+      </div>
+
       <div className="left-nav__section">
         <p className="left-nav__heading">研究页</p>
         <ul className="left-nav__list">
@@ -58,9 +90,18 @@ export function LeftNav() {
       </div>
 
       <div className="left-nav__section">
-        <p className="left-nav__heading">概念</p>
-        <ul className="left-nav__list">
-          {concepts.map((concept) => {
+        <p className="left-nav__heading">概念 · {concepts.length}</p>
+        <label className="left-nav__search">
+          <span className="sr-only">筛选概念</span>
+          <input
+            type="search"
+            placeholder="筛选概念…"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </label>
+        <ul className="left-nav__list left-nav__list--concepts">
+          {filteredConcepts.map((concept) => {
             const active = route.name === 'concept' && route.conceptId === concept.id;
             return (
               <li key={concept.id}>
@@ -69,11 +110,19 @@ export function LeftNav() {
                   href={`#/concept/${encodeURIComponent(concept.id)}`}
                   aria-current={active ? 'page' : undefined}
                 >
-                  {concept.name}
+                  {concept.icon ? (
+                    <span className={`left-nav__concept-icon left-nav__concept-icon--${concept.group ?? 'foundation'}`}>
+                      {concept.icon}
+                    </span>
+                  ) : null}
+                  <span className="left-nav__link-text">{concept.name}</span>
                 </a>
               </li>
             );
           })}
+          {filteredConcepts.length === 0 ? (
+            <li className="left-nav__empty">没有匹配的概念</li>
+          ) : null}
         </ul>
       </div>
 
@@ -92,7 +141,7 @@ export function LeftNav() {
         </ul>
       </div>
 
-      <p className="left-nav__note">Phase 1 集成版 · 研究页 / 概念 Wiki / 资料</p>
+      <p className="left-nav__note">Phase 2 · 知识图谱 / 概念词条 / 研究页 / 资料</p>
     </nav>
   );
 }

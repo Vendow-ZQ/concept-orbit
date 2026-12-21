@@ -115,7 +115,7 @@ describe('computeNeighborhood 邻居计算与方向', () => {
     }
   });
 
-  it('种子 Softmax：3 个节点、3 条边（含邻居间 related），在哪用过覆盖 CS336/CS329Z', () => {
+  it('种子 Softmax：包含一跳邻居与邻居间 related 边，在哪用过覆盖 CS336/CS329Z', () => {
     const result = computeNeighborhood(
       'softmax',
       seedBundle.concepts,
@@ -127,9 +127,11 @@ describe('computeNeighborhood 邻居计算与方向', () => {
     );
     expect(result.center?.name).toBe('Softmax');
     expect(result.nodes.map((n) => n.name).sort()).toEqual(
-      ['Attention', 'Softmax', '温度采样'].sort()
+      ['Attention', 'Logits', 'Softmax', '交叉熵损失', '温度采样', '语言模型'].sort()
     );
-    expect(result.edges).toHaveLength(3);
+    // 6 个可见节点之间的诱导子图共 10 条边（含邻居间 related）
+    expect(result.edges).toHaveLength(10);
+    expect(result.edges.some((edge) => edge.kind === 'related')).toBe(true);
     expect(result.usages.some((item) => item.course === 'CS336')).toBe(true);
     expect(result.usages.some((item) => item.course === 'CS329Z')).toBe(true);
     expect(result.usages.every((item) => !item.missing)).toBe(true);
@@ -160,7 +162,7 @@ describe('useNeighborhood hook', () => {
     const { result } = renderHook(() => useNeighborhood('softmax', store));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.center?.name).toBe('Softmax');
-    expect(result.current.nodes).toHaveLength(3);
+    expect(result.current.nodes).toHaveLength(6);
 
     act(() => {
       result.current.setFilter('applies');
