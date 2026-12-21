@@ -135,7 +135,7 @@ React 18 + TypeScript + Vite 8
 ## 7. 部署与配置
 
 - **线上地址**：<https://conceptorbit.traesite.cn>
-- **部署形态**：Node 20 服务（FunctionWeb），Site `37r1jya5w3shqtlndr2`，最新部署 `dep_6b28f4585d394be1fdfe784e`。
+- **部署形态**：Node 20 服务（FunctionWeb），Site `37r1jya5w3shqtlndr2`，每次 `deployments create` 生成新版本并即时切换线上流量。
 - **运行时环境变量**：`LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`、`LLM_TIMEOUT_MS` 由部署平台注入，不进入仓库与前端包。
 - **本地配置**：复制 `.env.example` 为 `.env.local` 填写；`npm run dev` / `npm run preview` 自动读取。
 - **GitHub**：<https://github.com/Vendow-ZQ/concept-orbit>
