@@ -235,9 +235,9 @@ function AskViewInner() {
 
   const toggleAgentPanel = (): void => {
     if (!agentOpen) {
-      setDraftBaseUrl(runtimeConfig?.baseUrl ?? serverAgent?.baseUrl ?? 'https://api.openai.com/v1');
+      setDraftBaseUrl('');
       setDraftKey('');
-      setDraftModel(runtimeConfig?.model ?? serverAgent?.model ?? 'gpt-4o-mini');
+      setDraftModel('');
       setAgentFormError(null);
     }
     setAgentOpen((open) => !open);
@@ -582,9 +582,6 @@ function AskViewInner() {
         {agentOpen ? (
           <div className="ask-agent-panel" role="dialog" aria-label="LLM Agent 配置">
             <h3>LLM Agent 配置</h3>
-            <p className="ask-agent-panel__hint">
-              本地 dev / preview 优先读取 .env.local 中的 LLM_API_KEY、LLM_BASE_URL、LLM_MODEL；静态部署可在这里填写，配置只保存在当前浏览器。
-            </p>
             <label>
               接口地址
               <input
@@ -601,7 +598,7 @@ function AskViewInner() {
                 type="text"
                 value={draftModel}
                 onChange={(event) => setDraftModel(event.target.value)}
-                placeholder="gpt-4o-mini"
+                placeholder="模型名称"
                 autoComplete="off"
               />
             </label>
@@ -611,7 +608,7 @@ function AskViewInner() {
                 type="password"
                 value={draftKey}
                 onChange={(event) => setDraftKey(event.target.value)}
-                placeholder={runtimeConfig ? '已保存，留空保持不变' : 'sk-...'}
+                placeholder="sk-..."
                 autoComplete="off"
               />
             </label>
