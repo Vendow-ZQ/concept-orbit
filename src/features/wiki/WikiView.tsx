@@ -1327,30 +1327,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
 
       <main className="board-main">
         <header className="board-head">
-          <div className="board-head__title">
-            <span className={`board-icon board-icon--${concept.group ?? 'foundation'}`}>
-              {concept.icon ?? concept.name.slice(0, 1)}
-            </span>
-            <h1>{concept.name}</h1>
-          </div>
-          <div className="board-head__tools">
-            <div className="board-tool-group" role="group" aria-label="卡片栏数">
-              {(['single', 'double', 'triple'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={layout?.mode === mode ? 'is-active' : undefined}
-                  onClick={() => applyMode(mode)}
-                >
-                  {mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏'}
-                </button>
-              ))}
-            </div>
-            <span className="board-tools__divider" aria-hidden="true" />
-            <button type="button" onClick={() => applyMode(layout?.mode ?? 'double')}>
-              整理
-            </button>
-            <span className="board-tools__divider" aria-hidden="true" />
+          <div className="board-head__tools board-head__tools--left">
             <button
               type="button"
               onClick={() => {
@@ -1361,6 +1338,38 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
             </button>
             <button type="button" onClick={() => openGraph()}>
               图谱
+            </button>
+          </div>
+          <div className="board-head__title">
+            <h1>{concept.name}</h1>
+          </div>
+          <div className="board-head__tools board-head__tools--right">
+            <div className="board-tool-group" role="group" aria-label="卡片栏数">
+              {(['single', 'double', 'triple'] as const).map((mode) => {
+                const label = mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏';
+                const bars = mode === 'single' ? [2] : mode === 'double' ? [2, 9] : [2, 6.5, 11];
+                const width = mode === 'single' ? 12 : mode === 'double' ? 5 : 3;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={layout?.mode === mode ? 'is-active' : undefined}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => applyMode(mode)}
+                  >
+                    <svg className="board-layout-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      {bars.map((x) => (
+                        <rect key={x} x={x} y="3" width={width} height="10" rx="1" />
+                      ))}
+                    </svg>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="board-tools__divider" aria-hidden="true" />
+            <button type="button" onClick={() => applyMode(layout?.mode ?? 'double')}>
+              整理
             </button>
           </div>
         </header>
