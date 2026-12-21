@@ -737,26 +737,6 @@
   text-decoration: underline;
 }
 
-.ask-empty {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 14vh 28px 40px;
-}
-
-.ask-empty__card {
-  border: 1px dashed #d9d2c4;
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  padding: 34px 30px;
-  text-align: center;
-}
-
-.ask-empty__card h2 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: -0.01em;
-}
-
 @keyframes ask-card-in {
   from {
     opacity: 0;
@@ -818,8 +798,7 @@
   }
 
   .ask-answer-head,
-  .ask-stream,
-  .ask-empty {
+  .ask-stream {
     padding-left: 16px;
     padding-right: 16px;
   }

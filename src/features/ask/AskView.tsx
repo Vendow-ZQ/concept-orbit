@@ -487,13 +487,7 @@ function AskViewInner() {
               </div>
             ) : null}
           </>
-        ) : (
-          <div className="ask-empty">
-            <div className="ask-empty__card">
-              <h2>从一个问题，到一整套知识卡片</h2>
-            </div>
-          </div>
-        )}
+        ) : null}
       </div>
 
       <div className="ask-dock">
