@@ -23,15 +23,15 @@ function layoutGraph(nodes: AskGraphNode[]): GraphLayout {
   const positions = new Map<string, { x: number; y: number }>();
   const center = nodes.find((node) => node.center) ?? nodes[0];
   if (!center) return { positions };
-  positions.set(center.id, { x: 200, y: 128 });
+  positions.set(center.id, { x: 210, y: 150 });
   const others = nodes.filter((node) => node.id !== center.id);
-  const radiusX = others.length > 4 ? 146 : 132;
-  const radiusY = others.length > 4 ? 92 : 84;
+  const radiusX = others.length > 4 ? 152 : 140;
+  const radiusY = others.length > 4 ? 104 : 96;
   others.forEach((node, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(others.length, 1);
     positions.set(node.id, {
-      x: 200 + Math.cos(angle) * radiusX,
-      y: 128 + Math.sin(angle) * radiusY,
+      x: 210 + Math.cos(angle) * radiusX,
+      y: 150 + Math.sin(angle) * radiusY,
     });
   });
   return { positions };
@@ -304,13 +304,18 @@ function AskViewInner() {
         <article key={card.id} className="ask-card ask-card--graph" style={style}>
           <span className="ask-card__tag">知识图谱 · 关系图谱</span>
           <h3 className="ask-card__title">{card.title}</h3>
-          <svg className="ask-graph" viewBox="0 0 400 256" role="img" aria-label={`${answer?.name ?? ''} 关系图谱`}>
+          <svg className="ask-graph" viewBox="0 0 420 300" role="img" aria-label={`${answer?.name ?? ''} 关系图谱`}>
             {card.edges.map((edge) => {
               const from = positions.get(edge.from);
               const to = positions.get(edge.to);
               if (!from || !to) return null;
-              const mx = (from.x + to.x) / 2;
-              const my = (from.y + to.y) / 2;
+              const dx = to.x - from.x;
+              const dy = to.y - from.y;
+              const length = Math.hypot(dx, dy) || 1;
+              const px = from.x + dx * 0.46;
+              const py = from.y + dy * 0.46;
+              const ox = (-dy / length) * 9;
+              const oy = (dx / length) * 9;
               return (
                 <g key={`${edge.from}-${edge.to}`}>
                   <line
@@ -322,7 +327,7 @@ function AskViewInner() {
                     strokeWidth="1.4"
                     strokeDasharray={edge.label === '相关' ? '5 5' : undefined}
                   />
-                  <text x={mx} y={my - 5} textAnchor="middle" className="ask-graph__edge-label">
+                  <text x={px + ox} y={py + oy} textAnchor="middle" className="ask-graph__edge-label">
                     {edge.label}
                   </text>
                 </g>
@@ -341,8 +346,12 @@ function AskViewInner() {
                   transform={`translate(${position.x} ${position.y})`}
                   onClick={clickable ? () => openConcept(node.id) : undefined}
                 >
-                  <circle r={node.center ? 26 : 18} />
-                  <text y={node.center ? 38 : 30} textAnchor="middle" className="ask-graph__label">
+                  <circle r={node.center ? 30 : 20} />
+                  <text
+                    y={node.center ? 4 : 36}
+                    textAnchor="middle"
+                    className={`ask-graph__label${node.center ? ' ask-graph__label--center' : ''}`}
+                  >
                     {node.label}
                   </text>
                 </g>
@@ -434,91 +443,90 @@ function AskViewInner() {
         </div>
       </header>
 
-      <section className="ask-hero">
-        <form className="ask-form" onSubmit={handleSubmit}>
-          <span className="ask-form__glyph" aria-hidden="true">
-            ✦
-          </span>
-          <input
-            type="text"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="问一个概念，例如：什么是 SGLang？"
-            aria-label="知识问答问题"
-          />
-          <button type="submit" disabled={!input.trim() || generating}>
-            {generating ? '生成中…' : '提问'}
-          </button>
-        </form>
-        <div className="ask-examples">
-          <span>试试：</span>
-          {EXAMPLES.map((example) => (
-            <button key={example} type="button" onClick={() => handleKeyExample(example)}>
-              {example}
-            </button>
-          ))}
-        </div>
-        {error ? (
-          <p className="ask-error" role="alert">
-            保存失败：{error}
-          </p>
-        ) : null}
-      </section>
-
-      {answer ? (
-        <>
-          <div className="ask-answer-head">
-            <div>
-              <span className="ask-answer-head__eyebrow">问题</span>
-              <h2>{question}</h2>
+      <div className="ask-scroll">
+        {answer ? (
+          <>
+            <div className="ask-answer-head">
+              <div>
+                <span className="ask-answer-head__eyebrow">问题</span>
+                <h2>{question}</h2>
+              </div>
+              <div className="ask-answer-head__meta">
+                {generating ? (
+                  <span className="ask-thinking">
+                    正在生成知识卡片 <b>{visibleCards.length}</b> / {answer.cards.length}
+                  </span>
+                ) : (
+                  <span>
+                    已生成 {answer.cards.length} 张卡片
+                    {saved ? ' · 已保存到知识库' : ''}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="ask-answer-head__meta">
+            <div
+              className={`ask-stream ask-stream--${layoutMode}${settling ? ' is-settling' : ''}`}
+            >
+              {visibleCards.map((card, index) => renderCard(card, index))}
               {generating ? (
-                <span className="ask-thinking">
-                  正在生成知识卡片 <b>{visibleCards.length}</b> / {answer.cards.length}
-                </span>
-              ) : (
-                <span>
-                  已生成 {answer.cards.length} 张卡片
-                  {saved ? ' · 已保存到知识库' : ''}
-                </span>
-              )}
+                <div className="ask-stream__pending" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              ) : null}
             </div>
-          </div>
-          <div
-            className={`ask-stream ask-stream--${layoutMode}${settling ? ' is-settling' : ''}`}
-          >
-            {visibleCards.map((card, index) => renderCard(card, index))}
-            {generating ? (
-              <div className="ask-stream__pending" aria-hidden="true">
-                <span />
-                <span />
-                <span />
+            {saved && answer ? (
+              <div className="ask-saved" role="status">
+                <span>
+                  「{answer.name}」已保存到知识库与知识图谱，可在图谱或词条列表中打开。
+                </span>
+                <button type="button" onClick={() => openConcept(answer.conceptId)}>
+                  打开词条图板 →
+                </button>
               </div>
             ) : null}
-          </div>
-          {saved && answer ? (
-            <div className="ask-saved" role="status">
-              <span>
-                「{answer.name}」已保存到知识库与知识图谱，可在图谱或词条列表中打开。
-              </span>
-              <button type="button" onClick={() => openConcept(answer.conceptId)}>
-                打开词条图板 →
-              </button>
+          </>
+        ) : (
+          <div className="ask-empty">
+            <div className="ask-empty__card">
+              <h2>从一个问题，到一整套知识卡片</h2>
             </div>
-          ) : null}
-        </>
-      ) : (
-        <div className="ask-empty">
-          <div className="ask-empty__card">
-            <h2>从一个问题，到一整套知识卡片</h2>
-            <p>
-              输入问题后，左侧会依次生成：一句话定义、图解、代码、LaTeX 公式、教学视频、教学文档、GitHub
-              链接、关系图谱与知识体系。点「整理」切换单栏 / 双栏，点「保存到知识库」后，新词条会出现在知识图谱与词条图板中。
-            </p>
           </div>
+        )}
+      </div>
+
+      <div className="ask-dock">
+        <div className="ask-dock__inner">
+          <div className="ask-examples">
+            {EXAMPLES.map((example) => (
+              <button key={example} type="button" onClick={() => handleKeyExample(example)}>
+                {example}
+              </button>
+            ))}
+          </div>
+          <form className="ask-form" onSubmit={handleSubmit}>
+            <span className="ask-form__glyph" aria-hidden="true">
+              ✦
+            </span>
+            <input
+              type="text"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="问一个概念，例如：什么是 SGLang？"
+              aria-label="知识问答问题"
+            />
+            <button type="submit" disabled={!input.trim() || generating}>
+              {generating ? '生成中…' : '提问'}
+            </button>
+          </form>
+          {error ? (
+            <p className="ask-error" role="alert">
+              保存失败：{error}
+            </p>
+          ) : null}
         </div>
-      )}
+      </div>
     </div>
   );
 }
