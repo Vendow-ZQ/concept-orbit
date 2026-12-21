@@ -1,7 +1,12 @@
 // 概念页：点阵笔记本上的知识卡片图板（文本 / 动态 UI / 视频 / 代码 / 图片）
 // 卡片可拖动、缩放、旋转，双击文本卡片即可编辑；左右栏均可收起。
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type {
+  CSSProperties,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+  WheelEvent as ReactWheelEvent,
+} from 'react';
 import {
   usePanel,
   type ChangeSet,
@@ -557,15 +562,23 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
   const [draft, setDraft] = useState('');
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [panning, setPanning] = useState(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [lag, setLag] = useState({ x: 0, y: 0 });
 
   const canvasRef = useRef<HTMLDivElement>(null);
-  const panRef = useRef<{
+  const colsRef = useRef(cols);
+  colsRef.current = cols;
+  const panValueRef = useRef(pan);
+  panValueRef.current = pan;
+  const panDragRef = useRef<{
     pointerId: number;
-    startX: number;
-    startY: number;
-    left: number;
-    top: number;
+    lastX: number;
+    lastY: number;
   } | null>(null);
+  const panVelRef = useRef({ x: 0, y: 0 });
+  const lagPosRef = useRef({ x: 0, y: 0 });
+  const lagVelRef = useRef({ x: 0, y: 0 });
+  const animRafRef = useRef<number | null>(null);
   const layoutRef = useRef<BoardLayout | null>(null);
   layoutRef.current = layout;
   const layoutConceptRef = useRef<Id | null>(null);
@@ -585,12 +598,19 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
 
   const cards = useMemo(() => (concept ? buildCards(concept) : []), [concept]);
 
-  // 概念切换时重置布局与编辑态
+  // 概念切换时重置布局、画布平移与编辑态
   useEffect(() => {
     layoutConceptRef.current = null;
     setLayout(null);
     setEditingId(null);
     setActiveDragId(null);
+    panValueRef.current = { x: 0, y: 0 };
+    setPan({ x: 0, y: 0 });
+    panVelRef.current = { x: 0, y: 0 };
+    panDragRef.current = null;
+    lagPosRef.current = { x: 0, y: 0 };
+    lagVelRef.current = { x: 0, y: 0 };
+    setLag({ x: 0, y: 0 });
   }, [conceptId]);
 
   // 测量画布宽度换算网格列数（概念加载完成、画布挂载后重新测量）
@@ -618,29 +638,17 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     setLayout(stored ? normalizeLayout(stored, cols) : buildLayout(cards, cols, 'single'));
   }, [concept, cards, cols]);
 
-  // 左右栏收起/展开导致画布列数变化时，按比例压缩卡片横向布局，保持挤压而非覆盖
+  // 左右栏收起/展开导致列数变化时，按当前模式重新排版，卡片均匀铺满画布，不留中间空洞
   const prevColsRef = useRef(0);
   useEffect(() => {
     if (cols === 0) return;
     const previousCols = prevColsRef.current;
     prevColsRef.current = cols;
     if (previousCols === 0 || previousCols === cols) return;
-    setLayout((previous) => {
-      if (!previous) return previous;
-      const ratio = cols / previousCols;
-      let cards = { ...previous.cards };
-      for (const id of Object.keys(cards)) {
-        const card = cards[id];
-        const w = Math.min(cols, Math.max(8, Math.round(card.w * ratio)));
-        const x = Math.min(Math.max(0, cols - w), Math.round(card.x * ratio));
-        cards[id] = { ...card, x, w };
-      }
-      for (const id of Object.keys(cards)) {
-        cards = resolveCollisions(cards, id, cols);
-      }
-      return { ...previous, cards };
-    });
-  }, [cols]);
+    const current = layoutRef.current;
+    if (!current) return;
+    setLayout(buildLayout(cards, cols, current.mode));
+  }, [cols, cards]);
 
   // 新出现的卡片（如导入更新后）追加到画布底部
   useEffect(() => {
@@ -821,6 +829,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     if (editingId === cardId) return;
     const position = layout?.cards[cardId];
     if (!position) return;
+    panVelRef.current = { x: 0, y: 0 };
     dragRef.current = {
       id: cardId,
       pointerId: event.pointerId,
@@ -840,6 +849,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     event.stopPropagation();
     const position = layout?.cards[cardId];
     if (!position) return;
+    panVelRef.current = { x: 0, y: 0 };
     dragRef.current = {
       id: cardId,
       pointerId: event.pointerId,
@@ -907,33 +917,149 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     }
   };
 
+  // 画布平移范围：至少保留 96px 内容可见，支持上下左右任意拖动
+  const clampPan = (point: { x: number; y: number }): { x: number; y: number } => {
+    const wrap = canvasRef.current;
+    const viewW = wrap?.clientWidth ?? 0;
+    const viewH = wrap?.clientHeight ?? 0;
+    const contentW = PAD * 2 + Math.max(colsRef.current, 8) * CELL;
+    let maxH = 0;
+    const current = layoutRef.current;
+    if (current) {
+      for (const item of Object.values(current.cards)) maxH = Math.max(maxH, item.y + item.h);
+    }
+    const contentH = PAD * 2 + maxH * CELL;
+    const keep = 96;
+    const minX = keep - contentW;
+    const maxX = viewW - keep;
+    const minY = keep - contentH;
+    const maxY = viewH - keep;
+    return {
+      x: Math.min(Math.max(minX, point.x), Math.max(minX, maxX)),
+      y: Math.min(Math.max(minY, point.y), Math.max(minY, maxY)),
+    };
+  };
+
+  // 画布惯性 + 卡片延迟跟随（拖动画布时卡片像被轻轻带着走，松手后缓缓回弹）
+  const tickPan = (): void => {
+    const dragging = panDragRef.current !== null;
+    if (!dragging) {
+      const velocity = panVelRef.current;
+      if (Math.abs(velocity.x) > 0.08 || Math.abs(velocity.y) > 0.08) {
+        const previous = panValueRef.current;
+        const next = clampPan({ x: previous.x + velocity.x, y: previous.y + velocity.y });
+        const movedX = next.x - previous.x;
+        const movedY = next.y - previous.y;
+        if (movedX === 0) velocity.x = 0;
+        if (movedY === 0) velocity.y = 0;
+        velocity.x *= 0.86;
+        velocity.y *= 0.86;
+        panValueRef.current = next;
+        setPan(next);
+        lagVelRef.current.x -= movedX * 0.22;
+        lagVelRef.current.y -= movedY * 0.22;
+      } else {
+        velocity.x = 0;
+        velocity.y = 0;
+      }
+    }
+    const lp = lagPosRef.current;
+    const lv = lagVelRef.current;
+    lv.x += (0 - lp.x) * 0.16;
+    lv.y += (0 - lp.y) * 0.16;
+    lv.x *= 0.78;
+    lv.y *= 0.78;
+    lp.x = Math.max(-18, Math.min(18, lp.x + lv.x));
+    lp.y = Math.max(-18, Math.min(18, lp.y + lv.y));
+    const settled =
+      Math.abs(lp.x) < 0.05 &&
+      Math.abs(lp.y) < 0.05 &&
+      Math.abs(lv.x) < 0.05 &&
+      Math.abs(lv.y) < 0.05;
+    if (settled) {
+      lp.x = 0;
+      lp.y = 0;
+      lv.x = 0;
+      lv.y = 0;
+    }
+    setLag({ x: lp.x, y: lp.y });
+    const inertia =
+      panDragRef.current === null &&
+      (Math.abs(panVelRef.current.x) > 0.08 || Math.abs(panVelRef.current.y) > 0.08);
+    if (!settled || inertia || panDragRef.current !== null) {
+      animRafRef.current = requestAnimationFrame(tickPan);
+    } else {
+      animRafRef.current = null;
+    }
+  };
+
+  const ensurePanAnim = (): void => {
+    if (animRafRef.current === null) {
+      animRafRef.current = requestAnimationFrame(tickPan);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (animRafRef.current !== null) cancelAnimationFrame(animRafRef.current);
+    };
+  }, []);
+
   const onCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
     if ((event.target as Element).closest('.board-card')) return;
     const element = event.currentTarget;
-    panRef.current = {
+    panDragRef.current = {
       pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      left: element.scrollLeft,
-      top: element.scrollTop,
+      lastX: event.clientX,
+      lastY: event.clientY,
     };
+    panVelRef.current = { x: 0, y: 0 };
     element.setPointerCapture(event.pointerId);
     setPanning(true);
+    ensurePanAnim();
   };
 
   const onCanvasPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const pan = panRef.current;
-    if (!pan || pan.pointerId !== event.pointerId) return;
-    event.currentTarget.scrollLeft = pan.left - (event.clientX - pan.startX);
-    event.currentTarget.scrollTop = pan.top - (event.clientY - pan.startY);
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.lastX;
+    const dy = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (dx === 0 && dy === 0) return;
+    const previous = panValueRef.current;
+    const next = clampPan({ x: previous.x + dx, y: previous.y + dy });
+    const movedX = next.x - previous.x;
+    const movedY = next.y - previous.y;
+    panValueRef.current = next;
+    setPan(next);
+    panVelRef.current = { x: movedX * 0.65, y: movedY * 0.65 };
+    lagVelRef.current.x -= movedX * 0.22;
+    lagVelRef.current.y -= movedY * 0.22;
+    ensurePanAnim();
   };
 
   const endCanvasPan = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const pan = panRef.current;
-    if (!pan || pan.pointerId !== event.pointerId) return;
-    panRef.current = null;
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    panDragRef.current = null;
+    if (event.type === 'pointercancel') panVelRef.current = { x: 0, y: 0 };
     setPanning(false);
+    ensurePanAnim();
+  };
+
+  const onCanvasWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
+    const dx = -event.deltaX;
+    const dy = -event.deltaY;
+    if (dx === 0 && dy === 0) return;
+    const previous = panValueRef.current;
+    const next = clampPan({ x: previous.x + dx, y: previous.y + dy });
+    panValueRef.current = next;
+    setPan(next);
+    lagVelRef.current.x -= dx * 0.1;
+    lagVelRef.current.y -= dy * 0.1;
+    ensurePanAnim();
   };
 
   const rotateCard = (cardId: string): void => {
@@ -1177,13 +1303,25 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
         <div
           className={`board-canvas-wrap${panning ? ' is-panning' : ''}`}
           ref={canvasRef}
+          style={{ backgroundPosition: `${16 + pan.x}px ${16 + pan.y}px` }}
           onPointerDown={onCanvasPointerDown}
           onPointerMove={onCanvasPointerMove}
           onPointerUp={endCanvasPan}
           onPointerCancel={endCanvasPan}
+          onWheel={onCanvasWheel}
         >
           {layout ? (
-            <div className="board-canvas" style={{ height: PAD * 2 + canvasHeight * CELL }}>
+            <div
+              className="board-canvas"
+              style={{
+                height: PAD * 2 + canvasHeight * CELL,
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
+              }}
+            >
+              <div
+                className="board-cards-layer"
+                style={{ transform: `translate3d(${lag.x}px, ${lag.y}px, 0)` }}
+              >
               {cards.map((card, cardIndex) => {
                 const position = layout.cards[card.id];
                 if (!position) return null;
@@ -1254,6 +1392,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
                   </div>
                 );
               })}
+              </div>
             </div>
           ) : null}
         </div>

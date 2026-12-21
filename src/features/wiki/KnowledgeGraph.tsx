@@ -81,6 +81,7 @@ function KnowledgeGraphInner() {
   const [settings, setSettings] = useState<GraphSettings>(DEFAULT_SETTINGS);
   const [hoveredId, setHoveredId] = useState<Id | null>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  const [lag, setLag] = useState({ x: 0, y: 0 });
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -103,9 +104,15 @@ function KnowledgeGraphInner() {
     pointerId: number;
     startX: number;
     startY: number;
+    lastX: number;
+    lastY: number;
     originX: number;
     originY: number;
   } | null>(null);
+  const panVelRef = useRef({ x: 0, y: 0 });
+  const lagPosRef = useRef({ x: 0, y: 0 });
+  const lagVelRef = useRef({ x: 0, y: 0 });
+  const panAnimRafRef = useRef<number | null>(null);
 
   const visibleRelations = useMemo(
     () => relations.filter((relation) => kinds[relation.kind]),
@@ -228,6 +235,66 @@ function KnowledgeGraphInner() {
 
   useEffect(() => stopViewAnimation, [stopViewAnimation]);
 
+  // 拖动画布时的惯性与节点延迟跟随：松手后画布缓缓停下，节点带一点滞后回弹
+  const tickPanGraph = (): void => {
+    if (panRef.current === null) {
+      const velocity = panVelRef.current;
+      if (Math.abs(velocity.x) > 0.08 || Math.abs(velocity.y) > 0.08) {
+        const current = viewRef.current;
+        const next = { x: current.x + velocity.x, y: current.y + velocity.y, k: current.k };
+        viewRef.current = next;
+        setView(next);
+        lagVelRef.current.x -= velocity.x * 0.22;
+        lagVelRef.current.y -= velocity.y * 0.22;
+        velocity.x *= 0.86;
+        velocity.y *= 0.86;
+      } else {
+        velocity.x = 0;
+        velocity.y = 0;
+      }
+    }
+    const lp = lagPosRef.current;
+    const lv = lagVelRef.current;
+    lv.x += (0 - lp.x) * 0.16;
+    lv.y += (0 - lp.y) * 0.16;
+    lv.x *= 0.78;
+    lv.y *= 0.78;
+    lp.x = Math.max(-20, Math.min(20, lp.x + lv.x));
+    lp.y = Math.max(-20, Math.min(20, lp.y + lv.y));
+    const settled =
+      Math.abs(lp.x) < 0.05 &&
+      Math.abs(lp.y) < 0.05 &&
+      Math.abs(lv.x) < 0.05 &&
+      Math.abs(lv.y) < 0.05;
+    if (settled) {
+      lp.x = 0;
+      lp.y = 0;
+      lv.x = 0;
+      lv.y = 0;
+    }
+    setLag({ x: lp.x, y: lp.y });
+    const inertia =
+      panRef.current === null &&
+      (Math.abs(panVelRef.current.x) > 0.08 || Math.abs(panVelRef.current.y) > 0.08);
+    if (!settled || inertia || panRef.current !== null) {
+      panAnimRafRef.current = requestAnimationFrame(tickPanGraph);
+    } else {
+      panAnimRafRef.current = null;
+    }
+  };
+
+  const ensurePanAnim = (): void => {
+    if (panAnimRafRef.current === null) {
+      panAnimRafRef.current = requestAnimationFrame(tickPanGraph);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (panAnimRafRef.current !== null) cancelAnimationFrame(panAnimRafRef.current);
+    };
+  }, []);
+
   const updateSetting = <K extends keyof GraphSettings>(key: K, value: GraphSettings[K]): void => {
     setSettings((previous) => ({ ...previous, [key]: value }));
   };
@@ -243,6 +310,7 @@ function KnowledgeGraphInner() {
   };
 
   const resetView = (): void => {
+    panVelRef.current = { x: 0, y: 0 };
     const rect = stageRef.current?.getBoundingClientRect();
     animateView({
       x: (rect?.width ?? stageSize.w) / 2,
@@ -269,19 +337,24 @@ function KnowledgeGraphInner() {
         nodeY: node.y,
         moved: false,
       };
+      panVelRef.current = { x: 0, y: 0 };
       sim.startDrag(id);
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
     stopViewAnimation();
+    panVelRef.current = { x: 0, y: 0 };
     panRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
       originX: viewRef.current.x,
       originY: viewRef.current.y,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
+    ensurePanAnim();
   };
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>): void => {
@@ -296,6 +369,10 @@ function KnowledgeGraphInner() {
     }
     const pan = panRef.current;
     if (pan && pan.pointerId === event.pointerId) {
+      const stepX = event.clientX - pan.lastX;
+      const stepY = event.clientY - pan.lastY;
+      pan.lastX = event.clientX;
+      pan.lastY = event.clientY;
       const next = {
         x: pan.originX + (event.clientX - pan.startX),
         y: pan.originY + (event.clientY - pan.startY),
@@ -303,6 +380,12 @@ function KnowledgeGraphInner() {
       };
       viewRef.current = next;
       setView(next);
+      if (stepX !== 0 || stepY !== 0) {
+        panVelRef.current = { x: stepX * 0.65, y: stepY * 0.65 };
+        lagVelRef.current.x -= stepX * 0.22;
+        lagVelRef.current.y -= stepY * 0.22;
+        ensurePanAnim();
+      }
     }
   };
 
@@ -314,7 +397,10 @@ function KnowledgeGraphInner() {
       if (!drag.moved) openConcept(drag.id);
       return;
     }
-    if (panRef.current?.pointerId === event.pointerId) panRef.current = null;
+    if (panRef.current?.pointerId === event.pointerId) {
+      panRef.current = null;
+      ensurePanAnim();
+    }
   };
 
   const onPointerCancel = (event: ReactPointerEvent<SVGSVGElement>): void => {
@@ -323,10 +409,15 @@ function KnowledgeGraphInner() {
       nodeDragRef.current = null;
       sim.endDrag(drag.id);
     }
-    if (panRef.current?.pointerId === event.pointerId) panRef.current = null;
+    if (panRef.current?.pointerId === event.pointerId) {
+      panRef.current = null;
+      panVelRef.current = { x: 0, y: 0 };
+      ensurePanAnim();
+    }
   };
 
   const onWheel = (event: ReactWheelEvent<SVGSVGElement>): void => {
+    panVelRef.current = { x: 0, y: 0 };
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mx = event.clientX - rect.left;
@@ -397,7 +488,7 @@ function KnowledgeGraphInner() {
               </marker>
             </defs>
           ) : null}
-          <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          <g transform={`translate(${view.x + lag.x} ${view.y + lag.y}) scale(${view.k})`}>
             {visibleRelations.map((relation) => {
               const from = nodeById.get(relation.from);
               const to = nodeById.get(relation.to);

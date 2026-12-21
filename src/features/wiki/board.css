@@ -617,14 +617,15 @@
 }
 
 .board-canvas-wrap {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  padding: 0 0 24px;
+  overflow: hidden;
   cursor: grab;
   touch-action: none;
-  scrollbar-width: thin;
-  scrollbar-color: #d8d2c6 transparent;
+  background-image: radial-gradient(#d8d2c6 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 16px 16px;
 }
 
 .board-canvas-wrap.is-panning {
@@ -634,10 +635,14 @@
 
 .board-canvas {
   position: relative;
-  min-height: 100%;
-  background-image: radial-gradient(#d8d2c6 1px, transparent 1px);
-  background-size: 24px 24px;
-  background-position: 16px 16px;
+  width: 100%;
+  will-change: transform;
+}
+
+.board-cards-layer {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
 }
 
 .board-card {
