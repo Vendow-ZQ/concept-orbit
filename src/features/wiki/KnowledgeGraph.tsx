@@ -462,6 +462,9 @@ function KnowledgeGraphInner() {
       ) : null}
 
       <div className="fg-stage" ref={stageRef}>
+        <a className="fg-ask-link" href="#/ask" title="打开知识问答">
+          <span aria-hidden="true">✦</span> 知识问答
+        </a>
         <svg
           ref={svgRef}
           className="fg-svg"

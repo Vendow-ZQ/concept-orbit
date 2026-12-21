@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-label="SGLang RadixAttention 前缀缓存与连续批处理示意图">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbfaf7"/>
+      <stop offset="1" stop-color="#f1efe8"/>
+    </linearGradient>
+    <linearGradient id="node" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f6f8fb"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b97a8"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="640" rx="24" fill="url(#bg)"/>
+  <text x="56" y="70" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="30" font-weight="700" fill="#1f2933">SGLang · RadixAttention 前缀缓存</text>
+  <text x="56" y="104" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="16" fill="#6b7480">多轮对话与 Agent 请求共享公共前缀，避免重复计算 KV Cache</text>
+
+  <!-- 左侧请求 -->
+  <rect x="56" y="160" width="250" height="128" rx="16" fill="url(#node)" stroke="#d9dee6" stroke-width="1.5"/>
+  <text x="80" y="198" font-family="-apple-system, sans-serif" font-size="15" font-weight="700" fill="#1f2933">请求 1</text>
+  <text x="80" y="226" font-family="ui-monospace, monospace" font-size="13" fill="#5b6470">system: 你是助手</text>
+  <text x="80" y="248" font-family="ui-monospace, monospace" font-size="13" fill="#5b6470">user: 解释 Transformer</text>
+  <text x="80" y="270" font-family="ui-monospace, monospace" font-size="13" fill="#0f7b8a">前缀已写入缓存</text>
+
+  <rect x="56" y="310" width="250" height="128" rx="16" fill="url(#node)" stroke="#d9dee6" stroke-width="1.5"/>
+  <text x="80" y="348" font-family="-apple-system, sans-serif" font-size="15" font-weight="700" fill="#1f2933">请求 2</text>
+  <text x="80" y="376" font-family="ui-monospace, monospace" font-size="13" fill="#5b6470">system: 你是助手</text>
+  <text x="80" y="398" font-family="ui-monospace, monospace" font-size="13" fill="#5b6470">user: 什么是 KV Cache？</text>
+  <text x="80" y="420" font-family="ui-monospace, monospace" font-size="13" fill="#0f7b8a">命中公共前缀</text>
+
+  <rect x="56" y="460" width="250" height="112" rx="16" fill="url(#node)" stroke="#d9dee6" stroke-width="1.5"/>
+  <text x="80" y="498" font-family="-apple-system, sans-serif" font-size="15" font-weight="700" fill="#1f2933">请求 3</text>
+  <text x="80" y="526" font-family="ui-monospace, monospace" font-size="13" fill="#5b6470">user: 写一个 JSON 输出</text>
+  <text x="80" y="548" font-family="ui-monospace, monospace" font-size="13" fill="#0f7b8a">结构化约束解码</text>
+
+  <!-- 箭头 -->
+  <path d="M 306 224 C 360 224 360 290 410 290" fill="none" stroke="#8b97a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M 306 374 C 360 374 360 330 410 330" fill="none" stroke="#8b97a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M 306 516 C 380 516 380 380 410 372" fill="none" stroke="#8b97a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 中间 Radix Tree -->
+  <rect x="420" y="150" width="380" height="422" rx="20" fill="#ffffff" stroke="#cfd7e2" stroke-width="1.5"/>
+  <text x="446" y="188" font-family="-apple-system, sans-serif" font-size="16" font-weight="700" fill="#1f2933">RadixAttention 基数树</text>
+  <text x="446" y="212" font-family="-apple-system, sans-serif" font-size="13" fill="#6b7480">相同前缀共享同一段 KV，节点按需分裂</text>
+
+  <!-- 树节点 -->
+  <rect x="600" y="240" width="120" height="44" rx="12" fill="#eaf5f6" stroke="#0f7b8a" stroke-width="1.5"/>
+  <text x="660" y="267" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" fill="#0b5f6b">system</text>
+
+  <rect x="476" y="330" width="140" height="44" rx="12" fill="#f4f6f9" stroke="#c6ced9" stroke-width="1.5"/>
+  <text x="546" y="357" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" fill="#4b5563">Transformer</text>
+
+  <rect x="656" y="330" width="116" height="44" rx="12" fill="#f4f6f9" stroke="#c6ced9" stroke-width="1.5"/>
+  <text x="714" y="357" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" fill="#4b5563">KV Cache</text>
+
+  <rect x="500" y="420" width="150" height="44" rx="12" fill="#f4f6f9" stroke="#c6ced9" stroke-width="1.5"/>
+  <text x="575" y="447" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" fill="#4b5563">KV 复用</text>
+
+  <rect x="676" y="420" width="112" height="44" rx="12" fill="#f4f6f9" stroke="#c6ced9" stroke-width="1.5"/>
+  <text x="732" y="447" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" fill="#4b5563">新后缀</text>
+
+  <path d="M 660 284 L 660 306 L 546 306 L 546 330" fill="none" stroke="#9aa6b5" stroke-width="1.5"/>
+  <path d="M 660 306 L 714 306 L 714 330" fill="none" stroke="#9aa6b5" stroke-width="1.5"/>
+  <path d="M 546 374 L 546 396 L 575 396 L 575 420" fill="none" stroke="#9aa6b5" stroke-width="1.5"/>
+  <path d="M 714 374 L 714 396 L 732 396 L 732 420" fill="none" stroke="#9aa6b5" stroke-width="1.5"/>
+
+  <rect x="456" y="498" width="308" height="48" rx="12" fill="#f0faf7" stroke="#bfe3d5" stroke-width="1.5"/>
+  <text x="610" y="527" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="13" fill="#236b55">共享前缀只算一次 · 只计算新增后缀</text>
+
+  <!-- 箭头到右侧 -->
+  <path d="M 800 360 L 870 360" fill="none" stroke="#8b97a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 右侧输出 -->
+  <rect x="880" y="168" width="264" height="118" rx="16" fill="url(#node)" stroke="#d9dee6" stroke-width="1.5"/>
+  <text x="904" y="206" font-family="-apple-system, sans-serif" font-size="15" font-weight="700" fill="#1f2933">连续批处理</text>
+  <text x="904" y="234" font-family="-apple-system, sans-serif" font-size="13" fill="#5b6470">请求动态进出批次</text>
+  <text x="904" y="258" font-family="-apple-system, sans-serif" font-size="13" fill="#5b6470">GPU 利用率更高</text>
+
+  <rect x="880" y="310" width="264" height="118" rx="16" fill="url(#node)" stroke="#d9dee6" stroke-width="1.5"/>
+  <text x="904" y="348" font-family="-apple-system, sans-serif" font-size="15" font-weight="700" fill="#1f2933">结构化输出</text>
+  <text x="904" y="376" font-family="-apple-system, sans-serif" font-size="13" fill="#5b6470">JSON Schema / 正则约束</text>
+  <text x="904" y="400" font-family="-apple-system, sans-serif" font-size="13" fill="#5b6470">生成即合法</text>
+
+  <rect x="880" y="452" width="264" height="104" rx="16" fill="#fff7ec" stroke="#f0d7b2" stroke-width="1.5"/>
+  <text x="904" y="490" font-family="-apple-system, sans-serif" font-size="15" font-weight="700" fill="#8a5a14">结果</text>
+  <text x="904" y="518" font-family="-apple-system, sans-serif" font-size="13" fill="#8a5a14">更低 TTFT · 更高吞吐</text>
+  <text x="904" y="540" font-family="-apple-system, sans-serif" font-size="13" fill="#8a5a14">多轮 / Agent 场景收益最大</text>
+</svg>

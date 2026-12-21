@@ -79,6 +79,20 @@ export function LeftNav() {
               知识图谱
             </a>
           </li>
+          <li>
+            <a
+              className={`left-nav__link${
+                route.name === 'ask' ? ' left-nav__link--active' : ''
+              }`}
+              href="#/ask"
+              aria-current={route.name === 'ask' ? 'page' : undefined}
+            >
+              <span className="left-nav__glyph" aria-hidden="true">
+                ✦
+              </span>
+              知识问答
+            </a>
+          </li>
         </ul>
       </div>
 

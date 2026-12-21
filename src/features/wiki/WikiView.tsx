@@ -1331,6 +1331,16 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
             <button type="button" onClick={() => applyMode(layout?.mode ?? 'double')}>
               整理
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                window.location.hash = '#/ask';
+              }}
+              aria-label="打开知识问答"
+              title="知识问答"
+            >
+              ✦
+            </button>
             <button type="button" onClick={() => openGraph()} aria-label="打开知识图谱" title="知识图谱">
               ◎
             </button>

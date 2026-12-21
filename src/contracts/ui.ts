@@ -33,6 +33,7 @@ export type Route =
   | { name: 'research'; pageId: Id }
   | { name: 'concept'; conceptId: Id }
   | { name: 'graph' }
+  | { name: 'ask' }
   | { name: 'sources' }
   | { name: 'notFound'; hash: string };
 

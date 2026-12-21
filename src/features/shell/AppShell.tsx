@@ -8,7 +8,7 @@ import { TopBar } from './TopBar';
 export function AppShell({ children }: { children: ReactNode }) {
   const { panel } = usePanel();
   const { route } = useNavigation();
-  const immersive = route.name === 'graph' || route.name === 'concept';
+  const immersive = route.name === 'graph' || route.name === 'concept' || route.name === 'ask';
 
   if (immersive) {
     return (

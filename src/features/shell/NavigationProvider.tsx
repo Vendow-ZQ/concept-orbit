@@ -23,7 +23,7 @@ import {
 } from '../../contracts';
 import { useReturnStack, type ReturnEntry } from './useReturnStack';
 
-export const DEFAULT_HASH = '#/research/softmax-where-used';
+export const DEFAULT_HASH = '#/graph';
 
 function safeDecode(value: string): string {
   try {
@@ -44,6 +44,9 @@ export function parseHash(hash: string): Route {
   }
   if (parts[0] === 'graph') {
     return { name: 'graph' };
+  }
+  if (parts[0] === 'ask' || parts[0] === 'qa') {
+    return { name: 'ask' };
   }
   if (parts[0] === 'sources') {
     return { name: 'sources' };

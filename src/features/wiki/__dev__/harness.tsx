@@ -25,6 +25,8 @@ function HarnessOutlet() {
       return <ResearchPlaceholder pageId={route.pageId} />;
     case 'graph':
       return <WikiView conceptId="attention" />;
+    case 'ask':
+      return null;
     default:
       return <NotFoundPlaceholder hash={route.hash} />;
   }

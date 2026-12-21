@@ -1,3 +1,4 @@
+import { AskView } from './features/ask/AskView';
 import { ResearchView } from './features/research';
 import { AppShell } from './features/shell/AppShell';
 import { NavigationProvider, useNavigation } from './features/shell/NavigationProvider';
@@ -15,6 +16,8 @@ function RouteOutlet() {
       return <WikiView conceptId={route.conceptId} />;
     case 'graph':
       return <KnowledgeGraphView />;
+    case 'ask':
+      return <AskView />;
     case 'sources':
       return <SourcesView />;
     default:
