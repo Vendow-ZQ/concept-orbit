@@ -378,10 +378,14 @@ describe('ResearchView 选区与提问动作', () => {
     });
     expect(recording.calls[0].action).toBe('compare');
     expect(recording.calls[0].ctx.paragraphText).toBe('候选 Key 位置归一化');
-    expect(recording.calls[0].ctx.selectedEvidenceIds).toEqual([
-      'ev-cs336-attn-key-dim',
-      'ev-cs329z-lm-softmax',
-    ]);
+    expect(recording.calls[0].ctx.selectedEvidenceIds).toEqual(
+      expect.arrayContaining([
+        'ev-cs336-attn-key-dim',
+        'ev-cs329z-lm-softmax',
+        'ev-cs336-attn-softmax',
+        'ev-cs329z-next-token',
+      ])
+    );
     expect(recording.calls[0].ctx.selectedSourceIds).toEqual(['cs336-l03', 'cs329z-l02']);
 
     await waitFor(() => {

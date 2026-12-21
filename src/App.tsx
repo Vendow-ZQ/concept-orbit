@@ -1,22 +1,20 @@
+import { ResearchView } from './features/research';
 import { AppShell } from './features/shell/AppShell';
-import { AppStoreProvider } from './features/shell/AppStoreContext';
 import { NavigationProvider, useNavigation } from './features/shell/NavigationProvider';
-import {
-  ConceptPlaceholder,
-  NotFoundPlaceholder,
-  ResearchPlaceholder,
-  SourcesPlaceholder,
-} from './features/shell/PlaceholderViews';
+import { NotFoundPlaceholder } from './features/shell/PlaceholderViews';
+import { SourcesView, WikiView } from './features/wiki';
+import { StoreProvider } from './platform/store/StoreProvider';
+import { seedBundle } from './seed';
 
 function RouteOutlet() {
   const { route } = useNavigation();
   switch (route.name) {
     case 'research':
-      return <ResearchPlaceholder pageId={route.pageId} />;
+      return <ResearchView pageId={route.pageId} />;
     case 'concept':
-      return <ConceptPlaceholder conceptId={route.conceptId} />;
+      return <WikiView conceptId={route.conceptId} />;
     case 'sources':
-      return <SourcesPlaceholder />;
+      return <SourcesView />;
     default:
       return <NotFoundPlaceholder hash={route.hash} />;
   }
@@ -24,12 +22,12 @@ function RouteOutlet() {
 
 export default function App() {
   return (
-    <AppStoreProvider>
+    <StoreProvider seed={seedBundle}>
       <NavigationProvider>
         <AppShell>
           <RouteOutlet />
         </AppShell>
       </NavigationProvider>
-    </AppStoreProvider>
+    </StoreProvider>
   );
 }

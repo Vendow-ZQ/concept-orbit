@@ -27,17 +27,26 @@ export interface GenerationContextInput {
   paragraph?: ParagraphBlock;
   selectionText?: string;
   selectedSourceIds: Id[];
+  /** 本轮资料内可引用的证据池（由页面按 selectedSourceIds 解析） */
+  evidencePool?: Id[];
 }
 
 /**
  * 构造一次生成动作的上下文。
  * - selectedSourceIds 做快照拷贝：之后移除本轮资料只影响下一次操作。
+ * - selectedEvidenceIds = 当前段落引文 ∪ 本轮资料证据池，保证对照两行都能解析到出处。
  * - 有选区时 paragraphText 使用选中的文字，否则使用当前段落全文。
  */
 export function buildGenerationContext(input: GenerationContextInput): GenerationContext {
   const selectionText = input.selectionText?.trim();
+  const selectedEvidenceIds = Array.from(
+    new Set([
+      ...(input.paragraph ? input.paragraph.evidenceIds : []),
+      ...(input.evidencePool ?? []),
+    ])
+  );
   return {
-    selectedEvidenceIds: input.paragraph ? [...input.paragraph.evidenceIds] : [],
+    selectedEvidenceIds,
     paragraphText: selectionText ? selectionText : input.paragraph?.text,
     selectedSourceIds: [...input.selectedSourceIds],
   };

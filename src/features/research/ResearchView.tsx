@@ -325,10 +325,15 @@ export function ResearchView({ pageId, store: storeOverride, generationSource }:
         setNotice('请先在正文选择一个段落，再发起生成。');
         return;
       }
+      const selectedSourceIds = sessionRef.current?.selectedSourceIds ?? [];
+      const evidencePool = evidences
+        .filter((evidence) => selectedSourceIds.includes(evidence.sourceId))
+        .map((evidence) => evidence.id);
       const ctx = buildGenerationContext({
         paragraph,
         selectionText: options?.selectionText,
-        selectedSourceIds: sessionRef.current?.selectedSourceIds ?? [],
+        selectedSourceIds,
+        evidencePool,
       });
       setRunAnchorBlockId(paragraph.id);
       setRuntimeOrigin(source.origin);
@@ -345,7 +350,7 @@ export function ResearchView({ pageId, store: storeOverride, generationSource }:
       }
       startStream(source, action, ctx);
     },
-    [currentParagraph, source, startStream]
+    [currentParagraph, evidences, source, startStream]
   );
 
   const handleQuickAction = useCallback(

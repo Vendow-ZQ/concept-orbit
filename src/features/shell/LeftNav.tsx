@@ -4,11 +4,12 @@ import {
   type Concept,
   type ResearchPage,
 } from '../../contracts';
-import { useAppStore } from './AppStoreContext';
+import { useStore, useStoreReady } from '../../platform/store/StoreProvider';
 import { useNavigation } from './NavigationProvider';
 
 export function LeftNav() {
-  const { store, ready } = useAppStore();
+  const store = useStore();
+  const ready = useStoreReady();
   const { route } = useNavigation();
   const [pages, setPages] = useState<ResearchPage[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
@@ -91,7 +92,7 @@ export function LeftNav() {
         </ul>
       </div>
 
-      <p className="left-nav__note">Phase 0 空壳 · 业务视图由 Agent A–D 填充</p>
+      <p className="left-nav__note">Phase 1 集成版 · 研究页 / 概念 Wiki / 资料</p>
     </nav>
   );
 }
