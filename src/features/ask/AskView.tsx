@@ -640,22 +640,10 @@ function AskViewInner() {
       <div className="ask-scroll">
         {answer ? (
           <>
-            <div className="ask-answer-head">
+            <div className={`ask-answer-head ask-answer-head--${layoutMode}`}>
               <div>
                 <span className="ask-answer-head__eyebrow">问题</span>
                 <h2>{question}</h2>
-              </div>
-              <div className="ask-answer-head__meta">
-                {generating ? (
-                  <span className="ask-thinking">
-                    正在生成知识卡片 <b>{visibleCards.length}</b> / {answer.cards.length}
-                  </span>
-                ) : (
-                  <span>
-                    已生成 {answer.cards.length} 张卡片
-                    {saved ? ' · 已保存到知识库' : ''}
-                  </span>
-                )}
               </div>
             </div>
             {agentNotice ? (
@@ -675,16 +663,6 @@ function AskViewInner() {
                 </div>
               ) : null}
             </div>
-            {saved && answer ? (
-              <div className="ask-saved" role="status">
-                <span>
-                  「{answer.name}」已保存到知识库与知识图谱，可在图谱或词条列表中打开。
-                </span>
-                <button type="button" onClick={() => openConcept(answer.conceptId)}>
-                  打开词条图板 →
-                </button>
-              </div>
-            ) : null}
           </>
         ) : generating ? (
           <div className="ask-thinking-card">
