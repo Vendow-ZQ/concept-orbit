@@ -9,7 +9,13 @@ import { NotebookCell } from '../wiki/rich/NotebookCell';
 import { YouTubeEmbed } from '../wiki/rich/YouTubeEmbed';
 import { WikiStoreBoundary, useWikiStore } from '../wiki/storeBridge';
 import { useStoreQuery } from '../wiki/useStoreQuery';
-import { buildAnswer, type AskAnswer, type AskCard, type AskGraphNode } from './answers';
+import {
+  buildAnswer,
+  buildAnswerFromAgent,
+  type AskAnswer,
+  type AskCard,
+  type AskGraphNode,
+} from './answers';
 import '../wiki/wiki.css';
 import './ask.css';
 
@@ -65,6 +71,7 @@ function AskViewInner() {
   const timersRef = useRef<number[]>([]);
   const typeTimerRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
+  const agentAbortRef = useRef<AbortController | null>(null);
 
   const clearTimers = (): void => {
     for (const timer of timersRef.current) window.clearTimeout(timer);
@@ -78,21 +85,13 @@ function AskViewInner() {
   useEffect(() => {
     return () => {
       clearTimers();
+      agentAbortRef.current?.abort();
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
   }, []);
 
-  const runQuestion = (raw: string): void => {
-    const trimmed = raw.trim();
-    if (!trimmed) return;
+  const revealAnswer = (next: AskAnswer): void => {
     clearTimers();
-    setQuestion(trimmed);
-    setInput(trimmed);
-    setError(null);
-    setSaving(false);
-    setLayoutMode('single');
-    setSettling(false);
-    const next = buildAnswer(trimmed, concepts, relations);
     setAnswer(next);
     setSaved(next.existingConcept);
     setVisibleCount(1);
@@ -129,6 +128,63 @@ function AskViewInner() {
     if (next.cards.length <= 1) {
       setGenerating(false);
     }
+  };
+
+  const runQuestion = (raw: string): void => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    clearTimers();
+    agentAbortRef.current?.abort();
+    setQuestion(trimmed);
+    setInput(trimmed);
+    setError(null);
+    setSaving(false);
+    setLayoutMode('single');
+    setSettling(false);
+    setAnswer(null);
+    setSaved(false);
+    setVisibleCount(0);
+    setTypedCount(0);
+    setGenerating(true);
+
+    const local = buildAnswer(trimmed, concepts, relations);
+    if (local.existingConcept) {
+      revealAnswer(local);
+      return;
+    }
+
+    const controller = new AbortController();
+    agentAbortRef.current = controller;
+    void (async () => {
+      let next: AskAnswer | null = null;
+      try {
+        const response = await fetch('/api/agent/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: trimmed,
+            concepts: concepts.map((concept) => ({
+              id: concept.id,
+              name: concept.name,
+              aliases: concept.aliases,
+              group: concept.group,
+            })),
+          }),
+          signal: controller.signal,
+        });
+        const contentType = response.headers.get('content-type') ?? '';
+        if (response.ok && contentType.includes('application/json')) {
+          const payload = (await response.json()) as { answer?: unknown };
+          if (payload.answer) {
+            next = buildAnswerFromAgent(payload.answer, concepts, relations);
+          }
+        }
+      } catch {
+        // 未配置 LLM 或请求失败时，回退到内置示例/通用模板
+      }
+      if (controller.signal.aborted) return;
+      revealAnswer(next ?? local);
+    })();
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -484,6 +540,16 @@ function AskViewInner() {
               </div>
             ) : null}
           </>
+        ) : generating ? (
+          <div className="ask-thinking-card">
+            <span className="ask-card__tag">知识问答 Agent</span>
+            <p>正在理解问题并整理知识卡片…</p>
+            <div className="ask-stream__pending" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          </div>
         ) : null}
       </div>
 

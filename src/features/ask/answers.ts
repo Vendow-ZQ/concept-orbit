@@ -879,3 +879,369 @@ export function buildAnswer(
   // 3. 通用模板
   return buildGenericAnswer(topic, concepts);
 }
+
+const VALID_GROUPS: ConceptGroup[] = ['foundation', 'attention', 'architecture', 'generation', 'training'];
+
+const CARD_ORDER: Record<AskCard['kind'], number> = {
+  definition: 0,
+  image: 1,
+  code: 2,
+  formula: 3,
+  video: 4,
+  doc: 5,
+  github: 6,
+  graph: 7,
+  system: 8,
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim());
+}
+
+function inferRelationKind(label: string): RelationKind {
+  if (/前置|基础|依赖|基于|prereq|foundation/i.test(label)) return 'prereq';
+  if (/应用|使用|调度|applies|use/i.test(label)) return 'applies';
+  return 'related';
+}
+
+// 把 LLM Agent 返回的原始 JSON 规范化成页面与知识库可直接使用的 AskAnswer
+export function buildAnswerFromAgent(
+  raw: unknown,
+  concepts: Concept[],
+  relations: Relation[]
+): AskAnswer {
+  const root = asRecord(raw);
+  if (!root) throw new Error('Agent 返回格式不正确');
+  const existingIds = new Set(concepts.map((concept) => concept.id));
+  const name = asString(root.name) || asString(root.topic) || '未命名概念';
+  const topic = asString(root.topic) || name;
+  const baseId = slugify(name);
+  const conceptId = existingIds.has(baseId) ? `${baseId}-qa` : baseId;
+  const rawGroup = asString(root.group);
+  const group = (VALID_GROUPS as string[]).includes(rawGroup)
+    ? (rawGroup as ConceptGroup)
+    : 'foundation';
+  const icon = asString(root.icon, name.slice(0, 2).toUpperCase()).slice(0, 2);
+  const aliases = Array.from(new Set([name, topic, ...asStringList(root.aliases)].filter(Boolean)));
+  let definition = asString(root.definition);
+
+  const cards: AskCard[] = [];
+  let graphCard: Extract<AskCard, { kind: 'graph' }> | null = null;
+
+  for (const rawCard of Array.isArray(root.cards) ? root.cards : []) {
+    const item = asRecord(rawCard);
+    if (!item) continue;
+    const kind = asString(item.kind);
+    const id = `${kind}-${cards.length}`;
+
+    if (kind === 'definition') {
+      const text = asString(item.text, definition);
+      if (text) {
+        if (!definition) definition = text;
+        cards.push({ id, kind: 'definition', text });
+      }
+    } else if (kind === 'image') {
+      const src = asString(item.src);
+      const validSrc = src.startsWith('/') || src.startsWith('data:image/');
+      cards.push({
+        id,
+        kind: 'image',
+        src: validSrc ? src : conceptMapDataUri(name),
+        alt: asString(item.alt, `${name} 概念结构图`),
+        caption: asString(item.caption) || undefined,
+      });
+    } else if (kind === 'code') {
+      const cells: AskCodeCell[] = [];
+      for (const rawCell of Array.isArray(item.cells) ? item.cells : []) {
+        const cell = asRecord(rawCell);
+        if (!cell) continue;
+        const code = asString(cell.code);
+        if (!code) continue;
+        const language = asString(cell.language) === 'python' ? 'python' : 'javascript';
+        cells.push({
+          language,
+          code,
+          title: asString(cell.title, `${name} 示例`),
+          runnable:
+            typeof cell.runnable === 'boolean' ? cell.runnable : language === 'javascript',
+          caption: asString(cell.caption) || undefined,
+        });
+      }
+      if (cells.length > 0) {
+        cards.push({
+          id,
+          kind: 'code',
+          title: asString(item.title, `${name} · 核心代码`),
+          cells,
+        });
+      }
+    } else if (kind === 'formula') {
+      const latex = asString(item.latex);
+      if (latex) {
+        cards.push({
+          id,
+          kind: 'formula',
+          latex: latex.replace(/^\$\$?|\$\$?$/g, '').trim(),
+          caption: asString(item.caption) || undefined,
+        });
+      }
+    } else if (kind === 'video') {
+      const videoId = asString(item.videoId);
+      if (videoId) {
+        cards.push({
+          id,
+          kind: 'video',
+          videoId,
+          title: asString(item.title, `${name} · 教学视频`),
+          channel: asString(item.channel) || undefined,
+          url: asString(item.url, `https://www.youtube.com/watch?v=${videoId}`),
+          caption: asString(item.caption) || undefined,
+        });
+      }
+    } else if (kind === 'doc') {
+      const docs: AskDocItem[] = [];
+      for (const rawDoc of Array.isArray(item.items) ? item.items : []) {
+        const doc = asRecord(rawDoc);
+        if (!doc) continue;
+        const title = asString(doc.title);
+        const href = asString(doc.href);
+        if (!title || !/^https?:\/\//i.test(href)) continue;
+        docs.push({
+          title,
+          href,
+          meta: asString(doc.meta) || undefined,
+          description: asString(doc.description) || undefined,
+        });
+      }
+      if (docs.length > 0) {
+        cards.push({
+          id,
+          kind: 'doc',
+          title: asString(item.title, '教学文档'),
+          items: docs,
+        });
+      }
+    } else if (kind === 'github') {
+      const repo = asString(item.repo, name);
+      const rawHref = asString(item.href);
+      cards.push({
+        id,
+        kind: 'github',
+        repo,
+        href: /^https?:\/\//i.test(rawHref)
+          ? rawHref
+          : `https://github.com/search?q=${encodeURIComponent(repo)}&type=repositories`,
+        meta: asString(item.meta) || undefined,
+        description: asString(item.description) || undefined,
+      });
+    } else if (kind === 'graph') {
+      const idMap = new Map<string, string>();
+      const nodeIds = new Set<string>();
+      const nodes: AskGraphNode[] = [];
+      for (const rawNode of Array.isArray(item.nodes) ? item.nodes : []) {
+        const node = asRecord(rawNode);
+        if (!node) continue;
+        const label = asString(node.label);
+        if (!label) continue;
+        const rawId = asString(node.id) || slugify(label);
+        const center = Boolean(node.center);
+        const nodeId = center ? conceptId : rawId;
+        if (nodeIds.has(nodeId)) continue;
+        idMap.set(rawId, nodeId);
+        nodeIds.add(nodeId);
+        nodes.push({
+          id: nodeId,
+          label,
+          existing: center ? true : Boolean(node.existing) && existingIds.has(rawId),
+          center,
+        });
+      }
+      if (!nodes.some((node) => node.center)) {
+        nodes.unshift({ id: conceptId, label: name, existing: true, center: true });
+        nodeIds.add(conceptId);
+      }
+      const edges: AskGraphEdge[] = [];
+      for (const rawEdge of Array.isArray(item.edges) ? item.edges : []) {
+        const edge = asRecord(rawEdge);
+        if (!edge) continue;
+        const rawFrom = asString(edge.from);
+        const rawTo = asString(edge.to);
+        const from = idMap.get(rawFrom) ?? rawFrom;
+        const to = idMap.get(rawTo) ?? rawTo;
+        if (!from || !to || from === to || !nodeIds.has(from) || !nodeIds.has(to)) continue;
+        edges.push({ from, to, label: asString(edge.label, '相关') });
+      }
+      graphCard = {
+        id,
+        kind: 'graph',
+        title: asString(item.title, '关系图谱'),
+        nodes,
+        edges,
+      };
+      cards.push(graphCard);
+    } else if (kind === 'system') {
+      const branches: AskSystemBranch[] = [];
+      for (const rawBranch of Array.isArray(item.branches) ? item.branches : []) {
+        const branch = asRecord(rawBranch);
+        if (!branch) continue;
+        const label = asString(branch.label);
+        const items = asStringList(branch.items);
+        if (!label || items.length === 0) continue;
+        branches.push({
+          label,
+          items,
+          highlight: asString(branch.highlight) || undefined,
+        });
+      }
+      if (branches.length > 0) {
+        cards.push({
+          id,
+          kind: 'system',
+          title: asString(item.title, '知识体系'),
+          root: asString(item.root, '知识体系'),
+          branches,
+        });
+      }
+    }
+  }
+
+  if (!definition) {
+    const definitionCard = cards.find(
+      (card): card is Extract<AskCard, { kind: 'definition' }> => card.kind === 'definition'
+    );
+    definition = definitionCard?.text ?? `「${name}」是一个值得建立独立词条的概念。`;
+  }
+  if (!cards.some((card) => card.kind === 'definition')) {
+    cards.unshift({ id: 'definition-fallback', kind: 'definition', text: definition });
+  }
+  if (!cards.some((card) => card.kind === 'image')) {
+    cards.push({
+      id: 'image-fallback',
+      kind: 'image',
+      src: conceptMapDataUri(name),
+      alt: `${name} 概念结构图`,
+      caption: `围绕「${name}」的概念地图：定义、原理、代码、应用与资料。`,
+    });
+  }
+  if (!cards.some((card) => card.kind === 'video')) {
+    cards.push({ id: 'video-fallback', kind: 'video', ...CS336_VIDEO });
+  }
+  if (!cards.some((card) => card.kind === 'doc')) {
+    cards.push({
+      id: 'doc-fallback',
+      kind: 'doc',
+      title: '教学文档',
+      items: [
+        {
+          title: `${name} · 维基百科`,
+          href: `https://zh.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(name)}`,
+          meta: 'Wikipedia',
+          description: '查阅定义、背景与延伸阅读。',
+        },
+        {
+          title: `${name} · arXiv 论文`,
+          href: `https://arxiv.org/search/?query=${encodeURIComponent(name)}&searchtype=all`,
+          meta: 'arXiv',
+          description: '搜索相关论文与最新研究。',
+        },
+      ],
+    });
+  }
+  if (!cards.some((card) => card.kind === 'github')) {
+    cards.push({
+      id: 'github-fallback',
+      kind: 'github',
+      repo: `${name} · GitHub 仓库`,
+      href: `https://github.com/search?q=${encodeURIComponent(name)}&type=repositories`,
+      meta: 'GitHub Search',
+      description: '查找相关开源实现、示例与工具。',
+    });
+  }
+  if (!graphCard) {
+    const related = ['transformer', 'attention', 'language-model']
+      .map((id) => concepts.find((concept) => concept.id === id))
+      .filter((concept): concept is Concept => Boolean(concept));
+    graphCard = {
+      id: 'graph-fallback',
+      kind: 'graph',
+      title: '关系图谱',
+      nodes: [
+        { id: conceptId, label: name, existing: true, center: true },
+        ...related.map((concept) => ({ id: concept.id, label: concept.name, existing: true })),
+      ],
+      edges: related.map((concept) => ({ from: conceptId, to: concept.id, label: '相关' })),
+    };
+    cards.push(graphCard);
+  }
+  if (!cards.some((card) => card.kind === 'system')) {
+    cards.push({ ...buildSystemCard(name, group), id: 'system-fallback' });
+  }
+
+  cards.sort((a, b) => CARD_ORDER[a.kind] - CARD_ORDER[b.kind]);
+
+  const relationList: Relation[] = [];
+  const relationIds = new Set<string>();
+  for (const edge of graphCard.edges) {
+    const otherId =
+      edge.from === conceptId ? edge.to : edge.to === conceptId ? edge.from : null;
+    if (!otherId || otherId === conceptId || !existingIds.has(otherId)) continue;
+    const kind = inferRelationKind(edge.label);
+    let from = conceptId;
+    let to = otherId;
+    if (kind === 'prereq') {
+      from = otherId;
+      to = conceptId;
+    } else if (kind === 'applies') {
+      from = conceptId;
+      to = otherId;
+    } else {
+      from = otherId;
+      to = conceptId;
+    }
+    const id = `rel-${from}-${kind}-${to}`;
+    if (relationIds.has(id) || relations.some((relation) => relation.id === id)) continue;
+    relationIds.add(id);
+    relationList.push({
+      id,
+      from,
+      to,
+      kind,
+      evidenceIds: [],
+      manualReason: `知识问答 Agent 生成的关联：${name}（${edge.label}）。`,
+      origin: 'user',
+    });
+  }
+
+  const concept = conceptFromCards({
+    id: conceptId,
+    name,
+    aliases,
+    group,
+    icon,
+    definition,
+    cards,
+  });
+
+  return {
+    topic,
+    conceptId,
+    name,
+    existingConcept: false,
+    cards,
+    concept,
+    relations: relationList,
+  };
+}
