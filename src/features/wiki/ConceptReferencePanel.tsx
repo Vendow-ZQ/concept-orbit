@@ -79,7 +79,6 @@ export interface ConceptReferencePanelProps {
   sources: Source[];
   changeSets: ChangeSet[];
   pages: ResearchPage[];
-  onCollapse: () => void;
 }
 
 export function ConceptReferencePanel({
@@ -90,7 +89,6 @@ export function ConceptReferencePanel({
   sources,
   changeSets,
   pages,
-  onCollapse,
 }: ConceptReferencePanelProps) {
   const { openConcept, openResearch, openEvidence, openSources } = useNavigation();
 
@@ -194,18 +192,6 @@ export function ConceptReferencePanel({
 
   return (
     <div className="concept-tree">
-      <div className="side-panel__head">
-        <span className="side-panel__title">引用与索引</span>
-        <button
-          type="button"
-          className="side-panel__icon"
-          onClick={onCollapse}
-          aria-label="收起引用栏"
-        >
-          ›
-        </button>
-      </div>
-
       <div className="rail-scroll">
         <section className="rail-section">
           <h3>文件</h3>

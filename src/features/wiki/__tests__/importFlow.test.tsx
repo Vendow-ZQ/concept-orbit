@@ -247,11 +247,16 @@ describe('WikiView', () => {
     );
     await screen.findByRole('heading', { name: '温度采样' });
 
-    fireEvent.click(screen.getByRole('button', { name: '收起概念栏' }));
-    expect(screen.getByRole('button', { name: '展开概念栏' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '展开概念栏' }));
-    fireEvent.click(screen.getByRole('button', { name: '收起引用栏' }));
-    expect(screen.getByRole('button', { name: '展开引用栏' })).toBeInTheDocument();
+    const leftPanel = () => document.querySelector('.side-panel--left');
+    const rightPanel = () => document.querySelector('.side-panel--right');
+    fireEvent.click(screen.getByRole('button', { name: '概念' }));
+    expect(leftPanel()).toHaveClass('side-panel--closed');
+    fireEvent.click(screen.getByRole('button', { name: '概念' }));
+    expect(leftPanel()).not.toHaveClass('side-panel--closed');
+    fireEvent.click(screen.getByRole('button', { name: '索引' }));
+    expect(rightPanel()).toHaveClass('side-panel--closed');
+    fireEvent.click(screen.getByRole('button', { name: '索引' }));
+    expect(rightPanel()).not.toHaveClass('side-panel--closed');
 
     const quotes = document.querySelectorAll<HTMLButtonElement>('.rail-quote');
     expect(quotes.length).toBeGreaterThan(0);

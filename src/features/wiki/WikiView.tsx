@@ -1156,7 +1156,6 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
           concepts={concepts}
           activeId={concept.id}
           onOpenConcept={(nextId) => openConcept(nextId)}
-          onCollapse={() => toggleLeft(false)}
         />
         <div
           className="side-panel__resize"
@@ -1164,16 +1163,6 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
           {...panels.left.resizerProps}
         />
       </aside>
-      {!leftOpen ? (
-        <button
-          type="button"
-          className="side-tab side-tab--left"
-          aria-label="展开概念栏"
-          onClick={() => toggleLeft(true)}
-        >
-          ›
-        </button>
-      ) : null}
 
       <main className="board-main">
         <WorkspaceHeader
@@ -1235,6 +1224,14 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
                 onClick={() => applyMode(layout?.mode ?? 'double')}
               >
                 整理
+              </button>
+              <span className="ws-head__divider" aria-hidden="true" />
+              <button
+                type="button"
+                className={`ws-head__btn${rightOpen ? ' is-active' : ''}`}
+                onClick={() => toggleRight(!rightOpen)}
+              >
+                索引
               </button>
             </>
           }
@@ -1354,7 +1351,6 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
           sources={sources}
           changeSets={changeSets}
           pages={pages}
-          onCollapse={() => toggleRight(false)}
         />
         <div
           className="side-panel__resize"
@@ -1362,16 +1358,6 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
           {...panels.right.resizerProps}
         />
       </aside>
-      {!rightOpen ? (
-        <button
-          type="button"
-          className="side-tab side-tab--right"
-          aria-label="展开引用栏"
-          onClick={() => toggleRight(true)}
-        >
-          ‹
-        </button>
-      ) : null}
     </div>
   );
 }

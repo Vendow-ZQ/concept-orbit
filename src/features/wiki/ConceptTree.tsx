@@ -22,10 +22,9 @@ export interface ConceptTreeProps {
   concepts: Concept[];
   activeId?: Id;
   onOpenConcept: (conceptId: Id) => void;
-  onCollapse: () => void;
 }
 
-export function ConceptTree({ concepts, activeId, onOpenConcept, onCollapse }: ConceptTreeProps) {
+export function ConceptTree({ concepts, activeId, onOpenConcept }: ConceptTreeProps) {
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<Set<ConceptGroup>>(() => new Set());
 
@@ -54,13 +53,6 @@ export function ConceptTree({ concepts, activeId, onOpenConcept, onCollapse }: C
 
   return (
     <div className="concept-tree">
-      <div className="side-panel__head">
-        <span className="side-panel__title">概念</span>
-        <button type="button" className="side-panel__icon" onClick={onCollapse} aria-label="收起概念栏">
-          ‹
-        </button>
-      </div>
-
       <input
         className="side-search"
         type="search"

@@ -455,7 +455,6 @@ function KnowledgeGraphInner() {
         <ConceptTree
           concepts={concepts}
           onOpenConcept={(conceptId) => openConcept(conceptId)}
-          onCollapse={() => toggleLeft(false)}
         />
         <div
           className="side-panel__resize"
@@ -463,16 +462,6 @@ function KnowledgeGraphInner() {
           {...panels.left.resizerProps}
         />
       </aside>
-      {!leftOpen ? (
-        <button
-          type="button"
-          className="side-tab side-tab--left"
-          aria-label="展开概念栏"
-          onClick={() => toggleLeft(true)}
-        >
-          ›
-        </button>
-      ) : null}
 
       <main className="fg-main">
         <WorkspaceHeader
@@ -505,7 +494,7 @@ function KnowledgeGraphInner() {
               className={`ws-head__btn${rightOpen ? ' is-active' : ''}`}
               onClick={() => toggleRight(!rightOpen)}
             >
-              图谱设置
+              设置
             </button>
           }
         />
@@ -608,17 +597,6 @@ function KnowledgeGraphInner() {
         style={rightOpen ? { width: panels.right.width, flexBasis: panels.right.width } : undefined}
       >
         <div className="concept-tree">
-          <div className="side-panel__head">
-            <span className="side-panel__title">图谱</span>
-            <button
-              type="button"
-              className="side-panel__icon"
-              onClick={() => toggleRight(false)}
-              aria-label="收起图谱设置"
-            >
-              ›
-            </button>
-          </div>
           <div className="fg-controls">
             <section className="fg-section">
               <h3>筛选</h3>
@@ -764,16 +742,6 @@ function KnowledgeGraphInner() {
           {...panels.right.resizerProps}
         />
       </aside>
-      {!rightOpen ? (
-        <button
-          type="button"
-          className="side-tab side-tab--right"
-          aria-label="展开图谱设置"
-          onClick={() => toggleRight(true)}
-        >
-          ‹
-        </button>
-      ) : null}
     </div>
   );
 }

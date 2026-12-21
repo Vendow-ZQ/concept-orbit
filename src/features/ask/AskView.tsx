@@ -142,8 +142,6 @@ function AskViewInner() {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [layoutMode, setLayoutMode] = useState<'single' | 'double'>('single');
-  const [settling, setSettling] = useState(false);
   const [serverAgent, setServerAgent] = useState<ServerAgentStatus | null>(null);
   const [runtimeConfig, setRuntimeConfig] = useState<RuntimeAgentConfig | null>(() =>
     readRuntimeAgentConfig()
@@ -157,7 +155,6 @@ function AskViewInner() {
 
   const timersRef = useRef<number[]>([]);
   const typeTimerRef = useRef<number | null>(null);
-  const settleTimerRef = useRef<number | null>(null);
   const agentAbortRef = useRef<AbortController | null>(null);
 
   const clearTimers = (): void => {
@@ -183,7 +180,6 @@ function AskViewInner() {
     return () => {
       clearTimers();
       agentAbortRef.current?.abort();
-      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
   }, []);
 
@@ -236,8 +232,6 @@ function AskViewInner() {
     setInput(trimmed);
     setError(null);
     setSaving(false);
-    setLayoutMode('single');
-    setSettling(false);
     setAnswer(null);
     setSaved(false);
     setVisibleCount(0);
@@ -298,7 +292,7 @@ function AskViewInner() {
     ? `Agent · ${serverAgent.model ?? 'LLM'}`
     : runtimeConfig
       ? `Agent · ${runtimeConfig.model}`
-      : '本地生成';
+      : 'Agent';
 
   const toggleAgentPanel = (): void => {
     if (!agentOpen) {
@@ -332,17 +326,6 @@ function AskViewInner() {
     setDraftKey('');
     setAgentFormError(null);
     setAgentOpen(false);
-  };
-
-  const handleArrange = (): void => {
-    if (!answer) return;
-    setLayoutMode((mode) => (mode === 'single' ? 'double' : 'single'));
-    setSettling(true);
-    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
-    settleTimerRef.current = window.setTimeout(() => {
-      setSettling(false);
-      settleTimerRef.current = null;
-    }, 900);
   };
 
   const handleSave = async (): Promise<void> => {
@@ -615,7 +598,6 @@ function AskViewInner() {
           concepts={concepts}
           activeId={panelConcept?.id}
           onOpenConcept={(nextId) => openConcept(nextId)}
-          onCollapse={() => toggleLeft(false)}
         />
         <div
           className="side-panel__resize"
@@ -623,20 +605,10 @@ function AskViewInner() {
           {...panels.left.resizerProps}
         />
       </aside>
-      {!leftOpen ? (
-        <button
-          type="button"
-          className="side-tab side-tab--left"
-          aria-label="展开概念栏"
-          onClick={() => toggleLeft(true)}
-        >
-          ›
-        </button>
-      ) : null}
 
       <main className="ask-main">
         <WorkspaceHeader
-          title="知识问答"
+          title="Knowledge Q&A"
           titleExtra={
             <button
               type="button"
@@ -667,18 +639,10 @@ function AskViewInner() {
           }
           right={
             <>
-              <button
-                type="button"
-                className="ws-head__btn"
-                onClick={handleArrange}
-                disabled={!answer || answer.cards.length === 0}
-              >
-                整理
-              </button>
               {saved && answer ? (
                 <button
                   type="button"
-                  className="ws-head__btn ws-head__btn--primary"
+                  className="ws-head__btn"
                   onClick={() => openConcept(answer.conceptId)}
                 >
                   打开词条
@@ -686,13 +650,20 @@ function AskViewInner() {
               ) : (
                 <button
                   type="button"
-                  className="ws-head__btn ws-head__btn--primary"
+                  className="ws-head__btn"
                   onClick={() => void handleSave()}
                   disabled={!answer || generating || saving || !ready}
                 >
                   {saving ? '保存中…' : '保存'}
                 </button>
               )}
+              <button
+                type="button"
+                className={`ws-head__btn${rightOpen ? ' is-active' : ''}`}
+                onClick={() => toggleRight(!rightOpen)}
+              >
+                索引
+              </button>
             </>
           }
         />
@@ -753,7 +724,7 @@ function AskViewInner() {
         <div className="ask-scroll">
         {answer ? (
           <>
-            <div className={`ask-answer-head ask-answer-head--${layoutMode}`}>
+            <div className="ask-answer-head ask-answer-head--single">
               <div>
                 <span className="ask-answer-head__eyebrow">问题</span>
                 <h2>{question}</h2>
@@ -764,9 +735,7 @@ function AskViewInner() {
                 {agentNotice}
               </p>
             ) : null}
-            <div
-              className={`ask-stream ask-stream--${layoutMode}${settling ? ' is-settling' : ''}`}
-            >
+            <div className="ask-stream ask-stream--single">
               {visibleCards.map((card, index) => renderCard(card, index))}
               {generating ? (
                 <div className="ask-stream__pending" aria-hidden="true">
@@ -837,7 +806,6 @@ function AskViewInner() {
           sources={sources}
           changeSets={changeSets}
           pages={pages}
-          onCollapse={() => toggleRight(false)}
         />
         <div
           className="side-panel__resize"
@@ -845,16 +813,6 @@ function AskViewInner() {
           {...panels.right.resizerProps}
         />
       </aside>
-      {!rightOpen ? (
-        <button
-          type="button"
-          className="side-tab side-tab--right"
-          aria-label="展开引用栏"
-          onClick={() => toggleRight(true)}
-        >
-          ‹
-        </button>
-      ) : null}
     </div>
   );
 }
