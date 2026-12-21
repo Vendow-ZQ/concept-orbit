@@ -264,7 +264,7 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
-@media (max-width: 1279px) {
+@media (max-width: 1280px) {
   .app-body--with-panel {
     grid-template-columns: var(--left-nav) minmax(0, 1fr);
   }

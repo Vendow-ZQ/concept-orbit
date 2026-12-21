@@ -19,7 +19,7 @@
 
 - **公开体验链接**：<https://37r1jya5w3shqtlndr2.traesite.cn>（所有人可见，无需登录；TRAE 插件市场一键部署）
 - 仓库：<https://github.com/Vendow-ZQ/concept-orbit>
-- 当前线上部署：Site `37r1jya5w3shqtlndr2` · Deployment `dep_6b28b9e4a8a2a62bd3633356`
+- 当前线上部署：Site `37r1jya5w3shqtlndr2` · Deployment `dep_6b28badaa108646eb18b1a07`
 
 路由使用 hash，静态托管无需 404 重写：
 
@@ -31,8 +31,9 @@
 
 按 TECH.md §5.3，截图不提交进仓库，统一存本地证据目录（最终投稿时使用）：
 
-- 联调截图（1440×900 / 1280×720 / 1279 抽屉 / 公开链接无痕验证，共 26 张）：
+- 联调截图（1440×900 三栏 / 1280×720 抽屉 / 公开链接无痕验证，共 27 张）：
   `/Users/Vendow/TRAE/evidence/phase-1/integration/`
+  - `public-05-drawer-1280x720.png` 1280×720 右栏抽屉
   - `public-01-research-1440x900.png` 研究页与引文旁证
   - `02-concept-graph-1440x900.png` 概念预览与一跳局部图
   - `03-temperature-1440x900.png` 温度实验（0.7 保持）

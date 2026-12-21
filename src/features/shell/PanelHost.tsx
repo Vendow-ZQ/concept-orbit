@@ -1,4 +1,4 @@
-// 右栏面板 / 抽屉宿主：≥1280px 三栏内联，<1280px 变抽屉（role="dialog"，Esc 关闭并恢复焦点）
+// 右栏面板 / 抽屉宿主：≥1281px 三栏内联，≤1280px 变抽屉（role="dialog"，Esc 关闭并恢复焦点）
 
 import { useEffect, useRef, useState } from 'react';
 import { usePanel } from '../../contracts';
@@ -6,13 +6,13 @@ import { usePanel } from '../../contracts';
 function useWideLayout(): boolean {
   const getMatch = () => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-    return window.matchMedia('(min-width: 1280px)').matches;
+    return window.matchMedia('(min-width: 1281px)').matches;
   };
   const [isWide, setIsWide] = useState(getMatch);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(min-width: 1280px)');
+    const query = window.matchMedia('(min-width: 1281px)');
     const onChange = () => setIsWide(query.matches);
     onChange();
     if (typeof query.addEventListener === 'function') {

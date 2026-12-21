@@ -98,7 +98,7 @@ type BlockEvent =
 - 右栏面板协议：`PanelApi`（`panel`、`openPanel`、`closePanel`）+ `usePanel()`（从 `contracts` 导出，Provider 在 `NavigationProvider` 内）。`PanelDescriptor = { title: string; content: ReactNode }`。
 - 旁证/变更预览请求：`EvidenceRequest { evidenceId, from? }`、`ChangePreviewRequest { changeSetId }`；`NavigationProvider` 的 `useNavigation()` 额外返回 `route`、`evidenceRequest`、`changePreviewRequest`，供 A/D 监听后调用 `usePanel().openPanel(...)` 渲染自己的面板内容。
 
-**AppShell 布局**：`TopBar` 高 `--top-bar`；左栏 `--left-nav`；正文阅读宽度 `--reading-width`；右栏 `--right-panel`。`< 1280px` 时右栏自动变为抽屉（`role="dialog"`，Esc 关闭并恢复焦点）。`AppShell` 由 Agent 0 维护，占位页仅用于 Phase 0 冒烟。
+**AppShell 布局**：`TopBar` 高 `--top-bar`；左栏 `--left-nav`；正文阅读宽度 `--reading-width`；右栏 `--right-panel`。`≤ 1280px` 时右栏自动变为抽屉（`role="dialog"`，Esc 关闭并恢复焦点），`≥ 1281px` 三栏内联。`AppShell` 由 Agent 0 维护，占位页仅用于 Phase 0 冒烟。
 
 ## 6. 种子契约（`src/contracts/seed.ts` + `src/seed/`）
 
