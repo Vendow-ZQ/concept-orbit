@@ -14,7 +14,7 @@
 
 - **线上地址**：<https://conceptorbit.traesite.cn>
 - **GitHub 仓库**：<https://github.com/Vendow-ZQ/concept-orbit>
-- **部署方式**：TRAE 部署 · Node 20 服务（同时托管静态前端与 `/api/agent/*`）· Site `37r1jya5w3shqtlndr2` · 最新部署 `dep_6b28f4585d394be1fdfe784e`
+- **部署方式**：TRAE 部署 · Node 20 服务（同时托管静态前端与 `/api/agent/*`）· Site `37r1jya5w3shqtlndr2`
 - **首屏**：打开即进入全屏知识图谱 `#/graph`
 
 ### 路由
