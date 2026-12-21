@@ -10,6 +10,16 @@ import { YouTubeEmbed } from '../wiki/rich/YouTubeEmbed';
 import { WikiStoreBoundary, useWikiStore } from '../wiki/storeBridge';
 import { useStoreQuery } from '../wiki/useStoreQuery';
 import {
+  fetchServerAgentStatus,
+  readRuntimeAgentConfig,
+  requestRuntimeAgent,
+  requestServerAgent,
+  writeRuntimeAgentConfig,
+  type AgentRequestResult,
+  type RuntimeAgentConfig,
+  type ServerAgentStatus,
+} from './agentClient';
+import {
   buildAnswer,
   buildAnswerFromAgent,
   type AskAnswer,
@@ -67,6 +77,16 @@ function AskViewInner() {
   const [error, setError] = useState<string | null>(null);
   const [layoutMode, setLayoutMode] = useState<'single' | 'double'>('single');
   const [settling, setSettling] = useState(false);
+  const [serverAgent, setServerAgent] = useState<ServerAgentStatus | null>(null);
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeAgentConfig | null>(() =>
+    readRuntimeAgentConfig()
+  );
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [draftBaseUrl, setDraftBaseUrl] = useState('');
+  const [draftKey, setDraftKey] = useState('');
+  const [draftModel, setDraftModel] = useState('');
+  const [agentFormError, setAgentFormError] = useState<string | null>(null);
+  const [agentNotice, setAgentNotice] = useState<string | null>(null);
 
   const timersRef = useRef<number[]>([]);
   const typeTimerRef = useRef<number | null>(null);
@@ -81,6 +101,16 @@ function AskViewInner() {
       typeTimerRef.current = null;
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    void fetchServerAgentStatus().then((status) => {
+      if (active) setServerAgent(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -146,6 +176,7 @@ function AskViewInner() {
     setVisibleCount(0);
     setTypedCount(0);
     setGenerating(true);
+    setAgentNotice(null);
 
     const local = buildAnswer(trimmed, concepts, relations);
     if (local.existingConcept) {
@@ -155,34 +186,37 @@ function AskViewInner() {
 
     const controller = new AbortController();
     agentAbortRef.current = controller;
+    const attempts: (() => Promise<AgentRequestResult>)[] = [];
+    if (serverAgent?.configured) {
+      attempts.push(() => requestServerAgent(trimmed, concepts, controller.signal));
+    }
+    if (runtimeConfig) {
+      attempts.push(() => requestRuntimeAgent(trimmed, concepts, runtimeConfig, controller.signal));
+    }
+    if (attempts.length === 0) {
+      revealAnswer(local);
+      return;
+    }
+
     void (async () => {
       let next: AskAnswer | null = null;
-      try {
-        const response = await fetch('/api/agent/ask', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: trimmed,
-            concepts: concepts.map((concept) => ({
-              id: concept.id,
-              name: concept.name,
-              aliases: concept.aliases,
-              group: concept.group,
-            })),
-          }),
-          signal: controller.signal,
-        });
-        const contentType = response.headers.get('content-type') ?? '';
-        if (response.ok && contentType.includes('application/json')) {
-          const payload = (await response.json()) as { answer?: unknown };
-          if (payload.answer) {
-            next = buildAnswerFromAgent(payload.answer, concepts, relations);
+      let notice: string | null = null;
+      for (const attempt of attempts) {
+        try {
+          const result = await attempt();
+          if ('answer' in result) {
+            next = buildAnswerFromAgent(result.answer, concepts, relations);
+            notice = null;
+            break;
           }
+          notice = `Agent 调用失败，已回退本地生成：${result.error}`;
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === 'AbortError') return;
+          notice = `Agent 调用失败，已回退本地生成：${err instanceof Error ? err.message : String(err)}`;
         }
-      } catch {
-        // 未配置 LLM 或请求失败时，回退到内置示例/通用模板
       }
       if (controller.signal.aborted) return;
+      setAgentNotice(notice);
       revealAnswer(next ?? local);
     })();
   };
@@ -190,6 +224,47 @@ function AskViewInner() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     runQuestion(input);
+  };
+
+  const agentOnline = Boolean(serverAgent?.configured || runtimeConfig);
+  const agentLabel = serverAgent?.configured
+    ? `Agent · ${serverAgent.model ?? 'LLM'}`
+    : runtimeConfig
+      ? `Agent · ${runtimeConfig.model}`
+      : '本地生成';
+
+  const toggleAgentPanel = (): void => {
+    if (!agentOpen) {
+      setDraftBaseUrl(runtimeConfig?.baseUrl ?? serverAgent?.baseUrl ?? 'https://api.openai.com/v1');
+      setDraftKey('');
+      setDraftModel(runtimeConfig?.model ?? serverAgent?.model ?? 'gpt-4o-mini');
+      setAgentFormError(null);
+    }
+    setAgentOpen((open) => !open);
+  };
+
+  const handleSaveAgentConfig = (): void => {
+    const baseUrl = draftBaseUrl.trim();
+    const model = draftModel.trim();
+    const apiKey = draftKey.trim() || runtimeConfig?.apiKey || '';
+    if (!baseUrl || !model || !apiKey) {
+      setAgentFormError('请填写接口地址、模型名称和 API Key');
+      return;
+    }
+    const config: RuntimeAgentConfig = { baseUrl, apiKey, model };
+    writeRuntimeAgentConfig(config);
+    setRuntimeConfig(config);
+    setDraftKey('');
+    setAgentFormError(null);
+    setAgentOpen(false);
+  };
+
+  const handleClearAgentConfig = (): void => {
+    writeRuntimeAgentConfig(null);
+    setRuntimeConfig(null);
+    setDraftKey('');
+    setAgentFormError(null);
+    setAgentOpen(false);
   };
 
   const handleArrange = (): void => {
@@ -465,6 +540,16 @@ function AskViewInner() {
             ←
           </a>
           <h1>知识问答</h1>
+          <button
+            type="button"
+            className={`ask-agent-pill${agentOnline ? ' is-online' : ''}`}
+            onClick={toggleAgentPanel}
+            aria-expanded={agentOpen}
+            title="配置知识问答 LLM Agent"
+          >
+            <span className="ask-agent-pill__dot" aria-hidden="true" />
+            {agentLabel}
+          </button>
         </div>
         <div className="ask-head__actions">
           <button
@@ -494,6 +579,62 @@ function AskViewInner() {
             </button>
           )}
         </div>
+        {agentOpen ? (
+          <div className="ask-agent-panel" role="dialog" aria-label="LLM Agent 配置">
+            <h3>LLM Agent 配置</h3>
+            <p className="ask-agent-panel__hint">
+              本地 dev / preview 优先读取 .env.local 中的 LLM_API_KEY、LLM_BASE_URL、LLM_MODEL；静态部署可在这里填写，配置只保存在当前浏览器。
+            </p>
+            <label>
+              接口地址
+              <input
+                type="text"
+                value={draftBaseUrl}
+                onChange={(event) => setDraftBaseUrl(event.target.value)}
+                placeholder="https://api.openai.com/v1"
+                autoComplete="off"
+              />
+            </label>
+            <label>
+              模型
+              <input
+                type="text"
+                value={draftModel}
+                onChange={(event) => setDraftModel(event.target.value)}
+                placeholder="gpt-4o-mini"
+                autoComplete="off"
+              />
+            </label>
+            <label>
+              API Key
+              <input
+                type="password"
+                value={draftKey}
+                onChange={(event) => setDraftKey(event.target.value)}
+                placeholder={runtimeConfig ? '已保存，留空保持不变' : 'sk-...'}
+                autoComplete="off"
+              />
+            </label>
+            {agentFormError ? (
+              <p className="ask-error" role="alert">
+                {agentFormError}
+              </p>
+            ) : null}
+            <div className="ask-agent-panel__actions">
+              <button type="button" className="ask-btn ask-btn--primary" onClick={handleSaveAgentConfig}>
+                保存配置
+              </button>
+              {runtimeConfig ? (
+                <button type="button" className="ask-btn" onClick={handleClearAgentConfig}>
+                  清除
+                </button>
+              ) : null}
+              <button type="button" className="ask-btn" onClick={() => setAgentOpen(false)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        ) : null}
       </header>
 
       <div className="ask-scroll">
@@ -517,6 +658,11 @@ function AskViewInner() {
                 )}
               </div>
             </div>
+            {agentNotice ? (
+              <p className="ask-agent-note" role="status">
+                {agentNotice}
+              </p>
+            ) : null}
             <div
               className={`ask-stream ask-stream--${layoutMode}${settling ? ' is-settling' : ''}`}
             >

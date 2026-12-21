@@ -1,66 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import {
+  buildAgentSystemPrompt,
+  extractChatContent,
+  normalizeChatEndpoint,
+  parseAgentJsonContent,
+  type AgentConceptSummary,
+} from '../src/features/ask/agentPrompt.ts';
 
 type AgentEnv = Record<string, string | undefined>;
 
-interface AgentConceptSummary {
-  id: string;
-  name: string;
-  aliases?: string[];
-  group?: string;
-}
-
 const MAX_BODY_BYTES = 512 * 1024;
-
-const CARD_SCHEMA = `只输出一个 JSON 对象，不要输出 Markdown 代码块或任何解释。JSON 结构如下：
-{
-  "topic": "概念名",
-  "name": "规范名称",
-  "aliases": ["别名1", "别名2"],
-  "group": "foundation | attention | architecture | generation | training 之一",
-  "icon": "1-2 个字符",
-  "definition": "一句话定义，80-160 字",
-  "cards": [卡片数组]
-}
-
-卡片类型（每张卡片必须有 kind，按顺序输出，没有的类型可省略）：
-1. {"kind":"definition","text":"一句话定义"}
-2. {"kind":"image","alt":"图片说明","caption":"图注"}  // 不要填写 src，前端会自动生成概念结构图
-3. {"kind":"code","title":"卡片标题","cells":[{"language":"python|javascript","code":"代码","title":"单元格标题","runnable":false,"caption":"说明"}]}
-   - 真实框架/库调用示例用 python 且 runnable=false；纯 JavaScript 可运行演示用 javascript 且 runnable=true
-4. {"kind":"formula","latex":"LaTeX 公式（不带 $$）","caption":"公式说明"}  // 只有存在合适公式时才输出
-5. {"kind":"video","videoId":"YouTube 视频 ID","title":"视频标题","channel":"频道","url":"https://www.youtube.com/watch?v=...","caption":"说明"}
-   - 优先使用真实相关的教学视频；不确定时使用 lVynu4bo1rY（Stanford CS336）并如实描述为基础教学
-6. {"kind":"doc","title":"教学文档","items":[{"title":"文档标题","href":"https://...","meta":"来源","description":"简介"}]}
-   - 2-4 条真实权威链接（官方文档、论文、教程）
-7. {"kind":"github","repo":"owner/repo","href":"https://github.com/...","meta":"补充信息","description":"简介"}
-   - 不确定真实仓库时用 https://github.com/search?q=<关键词>&type=repositories
-8. {"kind":"graph","title":"关系图谱","nodes":[{"id":"节点id","label":"名称","existing":true,"center":true}],"edges":[{"from":"节点id","to":"节点id","label":"前置|应用|相关|..."}]}
-   - 中心节点是当前概念，必须有一个 center=true 的节点；尽可能关联下面列出的已有概念，必须使用其 id 并设置 existing=true
-9. {"kind":"system","title":"知识体系","root":"所属学科或体系","branches":[{"label":"分支","items":["条目1","条目2"],"highlight":"当前概念名"}]}
-
-要求：
-- 卡片顺序固定为 definition、image、code、formula、video、doc、github、graph、system（不适用的类型可省略，但 definition、image、video、doc、github、graph、system 应尽量给出）。
-- 内容准确、具体、简洁，全部使用中文；不要写“请拖动”“AI 生成”之类的套话。
-- graph 节点尽量与已有概念建立准确关系；edges 的 from/to 必须是 nodes 中存在的 id。
-- 仅输出合法 JSON。`;
-
-function buildSystemPrompt(concepts: AgentConceptSummary[]): string {
-  const list = concepts
-    .slice(0, 80)
-    .map((concept) => ({
-      id: concept.id,
-      name: concept.name,
-      aliases: concept.aliases ?? [],
-      group: concept.group,
-    }));
-  return `你是「知引 Concept Orbit」的知识工程 Agent，负责把用户的问题整理成一组结构化知识卡片，用于知识库、知识图谱与词条图板。
-
-${CARD_SCHEMA}
-
-当前知识库已有概念（用于 graph 关联；id 必须原样使用）：
-${JSON.stringify(list)}`;
-}
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -86,47 +36,10 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-function extractContent(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => {
-        if (typeof part === 'string') return part;
-        if (part && typeof part === 'object' && 'text' in part) {
-          const text = (part as { text?: unknown }).text;
-          return typeof text === 'string' ? text : '';
-        }
-        return '';
-      })
-      .join('');
-  }
-  return '';
-}
-
-function parseJsonContent(content: string): unknown | null {
-  const trimmed = content.trim();
-  if (!trimmed) return null;
-  const candidates = [trimmed];
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced?.[1]) candidates.push(fenced[1].trim());
-  const start = trimmed.indexOf('{');
-  const end = trimmed.lastIndexOf('}');
-  if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1));
-  for (const candidate of candidates) {
-    try {
-      return JSON.parse(candidate) as unknown;
-    } catch {
-      // try next candidate
-    }
-  }
-  return null;
-}
-
 export function agentPlugin(env: AgentEnv): Plugin {
   const apiKey = (env.LLM_API_KEY || env.OPENAI_API_KEY || '').trim();
-  const baseUrl = (env.LLM_BASE_URL || env.OPENAI_BASE_URL || 'https://api.openai.com/v1')
-    .trim()
-    .replace(/\/+$/, '');
+  const rawBaseUrl = (env.LLM_BASE_URL || env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim();
+  const endpoint = normalizeChatEndpoint(rawBaseUrl);
   const model = (env.LLM_MODEL || 'gpt-4o-mini').trim();
   const timeoutMs = Number(env.LLM_TIMEOUT_MS || 60000);
 
@@ -140,7 +53,7 @@ export function agentPlugin(env: AgentEnv): Plugin {
       temperature: 0.4,
     };
     if (withJsonMode) body.response_format = { type: 'json_object' };
-    return fetch(`${baseUrl}/chat/completions`, {
+    return fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -157,7 +70,7 @@ export function agentPlugin(env: AgentEnv): Plugin {
       sendJson(res, 200, {
         configured: Boolean(apiKey),
         model: apiKey ? model : null,
-        baseUrl: apiKey ? baseUrl : null,
+        baseUrl: apiKey ? endpoint : null,
       });
       return;
     }
@@ -209,7 +122,7 @@ export function agentPlugin(env: AgentEnv): Plugin {
       : [];
 
     const messages = [
-      { role: 'system', content: buildSystemPrompt(concepts) },
+      { role: 'system', content: buildAgentSystemPrompt(concepts) },
       { role: 'user', content: question },
     ];
 
@@ -220,27 +133,36 @@ export function agentPlugin(env: AgentEnv): Plugin {
         if (/response_format|json_object|unsupported/i.test(text)) {
           response = await callModel(messages, false);
         } else {
-          sendJson(res, 502, { error: 'upstream_error', status: response.status, detail: text.slice(0, 600) });
+          sendJson(res, 502, {
+            error: 'upstream_error',
+            status: response.status,
+            detail: text.slice(0, 600),
+          });
           return;
         }
       }
       if (!response.ok) {
         const text = await response.text();
-        sendJson(res, 502, { error: 'upstream_error', status: response.status, detail: text.slice(0, 600) });
+        sendJson(res, 502, {
+          error: 'upstream_error',
+          status: response.status,
+          detail: text.slice(0, 600),
+        });
         return;
       }
       const data = (await response.json()) as {
         choices?: { message?: { content?: unknown } }[];
       };
-      const content = extractContent(data.choices?.[0]?.message?.content);
-      const parsed = parseJsonContent(content);
+      const content = extractChatContent(data.choices?.[0]?.message?.content);
+      const parsed = parseAgentJsonContent(content);
       if (!parsed) {
         sendJson(res, 502, { error: 'invalid_json', detail: content.slice(0, 400) });
         return;
       }
       sendJson(res, 200, { answer: parsed, meta: { model } });
     } catch (error: unknown) {
-      const aborted = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      const aborted =
+        error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
       sendJson(res, aborted ? 504 : 502, {
         error: aborted ? 'timeout' : 'upstream_failed',
         detail: error instanceof Error ? error.message : String(error),
