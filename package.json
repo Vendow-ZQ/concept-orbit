@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm run build:agent",
+    "build:agent": "vite build --ssr server/agentServer.ts --outDir dist --emptyOutDir false && mv dist/agentServer.js dist/agentServer.mjs",
+    "start": "node dist/agentServer.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
