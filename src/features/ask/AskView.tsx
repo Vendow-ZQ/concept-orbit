@@ -11,7 +11,6 @@ import type {
   Source,
 } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
-import { readLastConceptId } from '../shell/lastConcept';
 import { ConceptReferencePanel } from '../wiki/ConceptReferencePanel';
 import { ConceptTree } from '../wiki/ConceptTree';
 import { Latex } from '../wiki/rich/Latex';
@@ -656,8 +655,8 @@ function AskViewInner() {
             <>
               <button
                 type="button"
-                className="ws-head__btn"
-                onClick={() => openConcept(readLastConceptId())}
+                className={`ws-head__btn${leftOpen ? ' is-active' : ''}`}
+                onClick={() => toggleLeft(!leftOpen)}
               >
                 概念
               </button>

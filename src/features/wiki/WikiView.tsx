@@ -1184,6 +1184,13 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
             <>
               <button
                 type="button"
+                className={`ws-head__btn${leftOpen ? ' is-active' : ''}`}
+                onClick={() => toggleLeft(!leftOpen)}
+              >
+                概念
+              </button>
+              <button
+                type="button"
                 className="ws-head__btn"
                 onClick={() => {
                   window.location.hash = '#/ask';

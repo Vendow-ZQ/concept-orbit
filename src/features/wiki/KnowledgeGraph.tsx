@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 import type { Concept, Id, Relation, RelationKind, Store } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
-import { readLastConceptId } from '../shell/lastConcept';
 import { ConceptTree } from './ConceptTree';
 import { WikiStoreBoundary, useWikiStore } from './storeBridge';
 import { useStoreQuery } from './useStoreQuery';
@@ -484,8 +483,8 @@ function KnowledgeGraphInner() {
             <>
               <button
                 type="button"
-                className="ws-head__btn"
-                onClick={() => openConcept(readLastConceptId())}
+                className={`ws-head__btn${leftOpen ? ' is-active' : ''}`}
+                onClick={() => toggleLeft(!leftOpen)}
               >
                 概念
               </button>
