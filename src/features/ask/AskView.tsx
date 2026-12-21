@@ -408,10 +408,7 @@ function AskViewInner() {
           <a className="ask-back" href="#/graph" aria-label="返回知识图谱" title="返回知识图谱">
             ←
           </a>
-          <div>
-            <h1>知识问答</h1>
-            <p>问一个概念，自动生成知识卡片；整理后保存，进入知识图谱与词条图板。</p>
-          </div>
+          <h1>知识问答</h1>
         </div>
         <div className="ask-head__actions">
           <button
@@ -437,7 +434,7 @@ function AskViewInner() {
               onClick={() => void handleSave()}
               disabled={!answer || generating || saving || !ready}
             >
-              {saving ? '保存中…' : '保存到知识库'}
+              {saving ? '保存中…' : '保存'}
             </button>
           )}
         </div>
