@@ -6,6 +6,7 @@ import {
 } from '../../contracts';
 import { useStore, useStoreReady } from '../../platform/store/StoreProvider';
 import { useNavigation } from './NavigationProvider';
+import { useResizableWidth } from './useResizableWidth';
 
 export function LeftNav() {
   const store = useStore();
@@ -14,6 +15,17 @@ export function LeftNav() {
   const [pages, setPages] = useState<ResearchPage[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [filter, setFilter] = useState('');
+  const navResize = useResizableWidth({
+    storageKey: 'concept-orbit:left-nav-width',
+    defaultWidth: 180,
+    min: 140,
+    max: 420,
+    edge: 'right',
+  });
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--left-nav', `${navResize.width}px`);
+  }, [navResize.width]);
 
   useEffect(() => {
     if (!ready) return;
@@ -48,8 +60,9 @@ export function LeftNav() {
   }, [concepts, filter]);
 
   return (
-    <nav className="left-nav" aria-label="主导航">
-      <div className="left-nav__section">
+    <div className="left-nav-wrap">
+      <nav className="left-nav" aria-label="主导航">
+        <div className="left-nav__section">
         <p className="left-nav__heading">探索</p>
         <ul className="left-nav__list">
           <li>
@@ -126,22 +139,12 @@ export function LeftNav() {
         </ul>
       </div>
 
-      <div className="left-nav__section">
-        <p className="left-nav__heading">资料</p>
-        <ul className="left-nav__list">
-          <li>
-            <a
-              className={`left-nav__link${route.name === 'sources' ? ' left-nav__link--active' : ''}`}
-              href="#/sources"
-              aria-current={route.name === 'sources' ? 'page' : undefined}
-            >
-              全部资料
-            </a>
-          </li>
-        </ul>
-      </div>
-
-      <p className="left-nav__note">Phase 2 · 知识图谱 / 概念词条 / 研究页 / 资料</p>
-    </nav>
+      </nav>
+      <div
+        className="left-nav__resizer"
+        aria-label="调整左侧边栏宽度"
+        {...navResize.resizerProps}
+      />
+    </div>
   );
 }

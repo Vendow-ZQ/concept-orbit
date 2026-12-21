@@ -71,6 +71,28 @@ button {
   flex-direction: column;
 }
 
+/* 图谱与概念图板：无顶栏、无旧导航，整屏沉浸式 */
+.app-immersive {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.app-immersive > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.app-immersive .panel-host--inline {
+  position: static;
+  flex: 0 0 var(--right-panel);
+  height: 100%;
+  min-height: 0;
+}
+
 .top-bar {
   position: sticky;
   top: 0;
@@ -131,14 +153,50 @@ button {
   grid-template-columns: var(--left-nav) minmax(0, 1fr) var(--right-panel);
 }
 
-.left-nav {
+.left-nav-wrap {
   position: sticky;
   top: var(--top-bar);
   height: calc(100vh - var(--top-bar));
+  min-width: 0;
+}
+
+.left-nav {
+  height: 100%;
   overflow-y: auto;
   padding: var(--space-4) var(--space-3);
   border-right: 1px solid var(--border);
   background: var(--bg);
+}
+
+.left-nav__resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+.left-nav__resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+
+.left-nav__resizer:hover::after,
+.left-nav__resizer:focus-visible::after {
+  background: var(--accent);
+}
+
+.left-nav__resizer:focus-visible {
+  outline: none;
 }
 
 .left-nav__section {
@@ -244,6 +302,12 @@ button {
   text-decoration: none;
 }
 
+.left-nav__link {
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
 .left-nav__link--active {
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -268,6 +332,19 @@ button {
   width: 100%;
   max-width: 1280px;
   min-width: 0;
+}
+
+/* 知识图谱页：内容区铺满视口剩余高度，不产生外层滚动 */
+.app-main.app-main--graph {
+  padding: 0;
+  justify-content: stretch;
+  height: calc(100vh - var(--top-bar));
+  overflow: hidden;
+}
+
+.route-outlet.route-outlet--graph {
+  max-width: none;
+  height: 100%;
 }
 
 .sr-only {
@@ -297,6 +374,7 @@ button {
   top: var(--top-bar);
   height: calc(100vh - var(--top-bar));
   overflow-y: auto;
+  animation: panel-slide-in 0.3s cubic-bezier(0.22, 0.8, 0.24, 1) both;
 }
 
 .panel-header {
@@ -330,6 +408,7 @@ button {
   position: absolute;
   inset: 0;
   background: rgba(30, 35, 40, 0.28);
+  animation: panel-fade-in 0.22s ease both;
 }
 
 .panel-host--drawer {
@@ -339,6 +418,36 @@ button {
   height: 100%;
   overflow-y: auto;
   box-shadow: var(--shadow-panel);
+  animation: panel-drawer-in 0.3s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+
+@keyframes panel-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes panel-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 1280px) {
@@ -357,11 +466,25 @@ button {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .left-nav {
+  .left-nav-wrap {
     position: static;
+    height: auto;
+  }
+
+  .left-nav {
     height: auto;
     border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+
+  .left-nav__resizer {
+    display: none;
+  }
+
+  .app-main.app-main--graph {
+    height: auto;
+    min-height: calc(100vh - var(--top-bar));
+    overflow: visible;
   }
 
   .top-bar__brand {
@@ -382,12 +505,18 @@ button {
   color: var(--ink);
   font-size: 13px;
   line-height: 1.4;
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease,
+    background-color 0.18s ease,
+    transform 0.18s ease;
 }
 
 .btn:hover {
   border-color: var(--accent);
   color: var(--accent-strong);
   text-decoration: none;
+  transform: translateY(-1px);
 }
 
 .btn--primary {

@@ -1,6 +1,7 @@
 // Wiki 与导入 feature 公共入口（只通过 index.ts 对外导出）。
 
 import './wiki.css';
+import './board.css';
 
 export { WikiView } from './WikiView';
 export type { WikiViewProps } from './WikiView';

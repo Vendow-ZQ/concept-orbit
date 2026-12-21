@@ -1,11 +1,23 @@
 import type { ReactNode } from 'react';
 import { usePanel } from '../../contracts';
 import { LeftNav } from './LeftNav';
+import { useNavigation } from './NavigationProvider';
 import { PanelHost } from './PanelHost';
 import { TopBar } from './TopBar';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { panel } = usePanel();
+  const { route } = useNavigation();
+  const immersive = route.name === 'graph' || route.name === 'concept';
+
+  if (immersive) {
+    return (
+      <div className="app-immersive">
+        {children}
+        <PanelHost />
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">

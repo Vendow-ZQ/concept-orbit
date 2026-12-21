@@ -1,32 +1,34 @@
-// 全局知识图谱（Obsidian 风格）：确定性力导向布局、搜索、关系筛选、缩放平移与节点跳转。
-import { useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { Concept, ConceptGroup, Id, Relation, RelationKind, Store } from '../../contracts';
+// 全局知识图谱（Obsidian 风格）：全屏力导向动态图，节点可拖动，左右栏可收起。
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
+import type { Concept, Id, Relation, RelationKind, Store } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
+import { ConceptTree } from './ConceptTree';
 import { WikiStoreBoundary, useWikiStore } from './storeBridge';
 import { useStoreQuery } from './useStoreQuery';
+import { useForceGraph, type ForceSettings } from './useForceGraph';
 
 export interface KnowledgeGraphViewProps {
   store?: Store;
   ready?: boolean;
 }
 
-interface GraphNode {
-  concept: Concept;
-  x: number;
-  y: number;
-  degree: number;
+interface GraphSettings extends ForceSettings {
+  textOpacity: number;
+  nodeSize: number;
+  linkWidth: number;
+  arrows: boolean;
 }
 
-const WIDTH = 1200;
-const HEIGHT = 760;
-
-const GROUP_LABEL: Record<ConceptGroup, string> = {
-  foundation: '基础',
-  attention: '注意力',
-  architecture: '架构',
-  generation: '生成',
-  training: '训练',
+const DEFAULT_SETTINGS: GraphSettings = {
+  centerForce: 0.6,
+  repulsion: 900,
+  linkDistance: 110,
+  linkForce: 0.045,
+  textOpacity: 0.85,
+  nodeSize: 1,
+  linkWidth: 1,
+  arrows: false,
 };
 
 const RELATION_LABEL: Record<RelationKind, string> = {
@@ -35,103 +37,24 @@ const RELATION_LABEL: Record<RelationKind, string> = {
   related: '相关',
 };
 
-const RELATION_COLOR: Record<RelationKind, string> = {
-  prereq: '#0e7c86',
-  applies: '#d97706',
-  related: '#94a3b8',
-};
+const LEFT_KEY = 'concept-orbit:graph-left';
+const RIGHT_KEY = 'concept-orbit:graph-right';
 
-function computeForceLayout(concepts: Concept[], relations: Relation[]): Map<Id, { x: number; y: number }> {
-  const n = concepts.length;
-  const positions = new Map<Id, { x: number; y: number }>();
-  if (n === 0) return positions;
-
-  const nodes = concepts.map((concept, index) => {
-    const angle = (index / n) * Math.PI * 2;
-    const ring = 260 + (index % 4) * 48;
-    return {
-      id: concept.id,
-      x: WIDTH / 2 + Math.cos(angle) * ring,
-      y: HEIGHT / 2 + Math.sin(angle) * ring,
-    };
-  });
-  const indexById = new Map(nodes.map((node, index) => [node.id, index]));
-  const edges = relations
-    .map((relation) => ({
-      from: indexById.get(relation.from),
-      to: indexById.get(relation.to),
-      kind: relation.kind,
-    }))
-    .filter((edge): edge is { from: number; to: number; kind: RelationKind } =>
-      edge.from !== undefined && edge.to !== undefined
-    );
-
-  const iterations = 200;
-  for (let step = 0; step < iterations; step++) {
-    const cooling = 1 - step / iterations;
-    const fx = new Array<number>(n).fill(0);
-    const fy = new Array<number>(n).fill(0);
-
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const dx = nodes[i].x - nodes[j].x;
-        const dy = nodes[i].y - nodes[j].y;
-        const dist2 = dx * dx + dy * dy + 120;
-        const force = (22000 / dist2) * cooling;
-        const dist = Math.sqrt(dist2);
-        const ux = dx / dist;
-        const uy = dy / dist;
-        fx[i] += ux * force;
-        fy[i] += uy * force;
-        fx[j] -= ux * force;
-        fy[j] -= uy * force;
-      }
-    }
-
-    for (const edge of edges) {
-      const a = nodes[edge.from];
-      const b = nodes[edge.to];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
-      const target = edge.kind === 'related' ? 210 : 175;
-      const spring = (dist - target) * 0.011 * cooling;
-      const ux = dx / dist;
-      const uy = dy / dist;
-      fx[edge.from] += ux * spring;
-      fy[edge.from] += uy * spring;
-      fx[edge.to] -= ux * spring;
-      fy[edge.to] -= uy * spring;
-    }
-
-    for (let i = 0; i < n; i++) {
-      fx[i] += (WIDTH / 2 - nodes[i].x) * 0.003 * cooling;
-      fy[i] += (HEIGHT / 2 - nodes[i].y) * 0.003 * cooling;
-      nodes[i].x = Math.min(WIDTH - 80, Math.max(80, nodes[i].x + fx[i]));
-      nodes[i].y = Math.min(HEIGHT - 60, Math.max(60, nodes[i].y + fy[i]));
-    }
+function readOpen(key: string, fallback: boolean): boolean {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value === '1';
+  } catch {
+    return fallback;
   }
+}
 
-  // 归一化到画布安全区，避免节点挤在中心
-  const xs = nodes.map((node) => node.x);
-  const ys = nodes.map((node) => node.y);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const spanX = Math.max(1, maxX - minX);
-  const spanY = Math.max(1, maxY - minY);
-  const scale = Math.min((WIDTH - 190) / spanX, (HEIGHT - 150) / spanY, 1.2);
-  const offsetX = WIDTH / 2 - ((minX + maxX) / 2) * scale;
-  const offsetY = HEIGHT / 2 - ((minY + maxY) / 2) * scale;
-
-  for (const node of nodes) {
-    positions.set(node.id, {
-      x: node.x * scale + offsetX,
-      y: node.y * scale + offsetY,
-    });
+function writeOpen(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    // 忽略隐私模式写入失败
   }
-  return positions;
 }
 
 function KnowledgeGraphInner() {
@@ -139,26 +62,68 @@ function KnowledgeGraphInner() {
   const { openConcept } = useNavigation();
   const query = useStoreQuery<{ concepts: Concept[]; relations: Relation[] }>(
     async () => {
-      const [concepts, relations] = await Promise.all([
-        store.getConcepts(),
-        store.getRelations(),
-      ]);
+      const [concepts, relations] = await Promise.all([store.getConcepts(), store.getRelations()]);
       return { concepts, relations };
     },
     [store],
     { concepts: [] as Concept[], relations: [] as Relation[] }
   );
 
-  const [search, setSearch] = useState('');
-  const [kindFilter, setKindFilter] = useState<RelationKind | 'all'>('all');
-  const [hoveredId, setHoveredId] = useState<Id | null>(null);
-  const [selectedId, setSelectedId] = useState<Id | null>(null);
-  const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
-  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
-
   const { concepts, relations } = query.data;
+  const [leftOpen, setLeftOpen] = useState(() => readOpen(LEFT_KEY, true));
+  const [rightOpen, setRightOpen] = useState(() => readOpen(RIGHT_KEY, true));
+  const [search, setSearch] = useState('');
+  const [kinds, setKinds] = useState<Record<RelationKind, boolean>>({
+    prereq: true,
+    applies: true,
+    related: true,
+  });
+  const [settings, setSettings] = useState<GraphSettings>(DEFAULT_SETTINGS);
+  const [hoveredId, setHoveredId] = useState<Id | null>(null);
+  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
-  const layout = useMemo(() => computeForceLayout(concepts, relations), [concepts, relations]);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const centeredRef = useRef(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const zoomRafRef = useRef<number | null>(null);
+  const zoomTargetRef = useRef<{ x: number; y: number; k: number } | null>(null);
+  const nodeDragRef = useRef<{
+    id: Id;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    nodeX: number;
+    nodeY: number;
+    moved: boolean;
+  } | null>(null);
+  const panRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+
+  const visibleRelations = useMemo(
+    () => relations.filter((relation) => kinds[relation.kind]),
+    [relations, kinds]
+  );
+
+  const nodeIds = useMemo(() => concepts.map((concept) => concept.id), [concepts]);
+  const links = useMemo(
+    () =>
+      visibleRelations.map((relation) => ({
+        from: relation.from,
+        to: relation.to,
+        kind: relation.kind,
+      })),
+    [visibleRelations]
+  );
+  const sim = useForceGraph(nodeIds, links, settings);
+
   const degreeById = useMemo(() => {
     const map = new Map<Id, number>();
     for (const relation of relations) {
@@ -168,369 +133,497 @@ function KnowledgeGraphInner() {
     return map;
   }, [relations]);
 
-  const nodes: GraphNode[] = useMemo(
-    () =>
-      concepts.map((concept) => {
-        const pos = layout.get(concept.id) ?? { x: WIDTH / 2, y: HEIGHT / 2 };
-        return { concept, x: pos.x, y: pos.y, degree: degreeById.get(concept.id) ?? 0 };
-      }),
-    [concepts, layout, degreeById]
-  );
-
-  const nodeById = useMemo(() => new Map(nodes.map((node) => [node.concept.id, node])), [nodes]);
-
-  const visibleRelations = useMemo(
-    () => relations.filter((relation) => kindFilter === 'all' || relation.kind === kindFilter),
-    [relations, kindFilter]
-  );
+  const nodeById = useMemo(() => new Map(sim.nodes.map((node) => [node.id, node])), [sim.nodes]);
 
   const normalizedSearch = search.trim().toLowerCase();
   const matchedIds = useMemo(() => {
     if (!normalizedSearch) return new Set<Id>();
     return new Set(
       concepts
-        .filter((concept) => {
-          const haystack = [
-            concept.name,
-            ...concept.aliases,
-            concept.wiki.summary,
-            concept.group ? GROUP_LABEL[concept.group] : '',
-          ]
-            .join(' ')
-            .toLowerCase();
-          return haystack.includes(normalizedSearch);
-        })
+        .filter((concept) =>
+          [concept.name, ...concept.aliases].join(' ').toLowerCase().includes(normalizedSearch)
+        )
         .map((concept) => concept.id)
     );
   }, [concepts, normalizedSearch]);
 
-  const activeId = hoveredId ?? selectedId;
-  const activeNode = activeId ? nodeById.get(activeId) : undefined;
-
   const neighborIds = useMemo(() => {
-    if (!activeId) return new Set<Id>();
     const set = new Set<Id>();
+    if (!hoveredId) return set;
     for (const relation of visibleRelations) {
-      if (relation.from === activeId) set.add(relation.to);
-      if (relation.to === activeId) set.add(relation.from);
+      if (relation.from === hoveredId) set.add(relation.to);
+      if (relation.to === hoveredId) set.add(relation.from);
     }
     return set;
-  }, [activeId, visibleRelations]);
+  }, [hoveredId, visibleRelations]);
 
-  const isDimmed = (conceptId: Id): boolean => {
-    if (normalizedSearch && !matchedIds.has(conceptId)) return true;
-    if (activeId && conceptId !== activeId && !neighborIds.has(conceptId)) return true;
-    return false;
+  // 监听画布尺寸，首次得到尺寸时把原点居中（画布挂载后重新监听）
+  const showGraph = ready && !(query.loading && concepts.length === 0);
+  useEffect(() => {
+    const element = stageRef.current;
+    if (!element) return;
+    const update = (): void => {
+      const rect = element.getBoundingClientRect();
+      setStageSize((previous) =>
+        previous.w === rect.width && previous.h === rect.height
+          ? previous
+          : { w: rect.width, h: rect.height }
+      );
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [showGraph]);
+
+  useEffect(() => {
+    if (centeredRef.current || stageSize.w === 0) return;
+    centeredRef.current = true;
+    const centered = { x: stageSize.w / 2, y: stageSize.h / 2, k: 1 };
+    viewRef.current = centered;
+    setView(centered);
+  }, [stageSize]);
+
+  // 缓动到目标视图（滚轮缩放与重置视图的平滑过渡）
+  const animateView = useCallback((target: { x: number; y: number; k: number }): void => {
+    zoomTargetRef.current = target;
+    if (zoomRafRef.current !== null) return;
+    const tick = (): void => {
+      const goal = zoomTargetRef.current;
+      if (!goal) {
+        zoomRafRef.current = null;
+        return;
+      }
+      const current = viewRef.current;
+      const next = {
+        x: current.x + (goal.x - current.x) * 0.26,
+        y: current.y + (goal.y - current.y) * 0.26,
+        k: current.k + (goal.k - current.k) * 0.26,
+      };
+      const done =
+        Math.abs(goal.x - next.x) < 0.4 &&
+        Math.abs(goal.y - next.y) < 0.4 &&
+        Math.abs(goal.k - next.k) < 0.002;
+      const applied = done ? goal : next;
+      viewRef.current = applied;
+      setView(applied);
+      if (done) {
+        zoomRafRef.current = null;
+        zoomTargetRef.current = null;
+        return;
+      }
+      zoomRafRef.current = requestAnimationFrame(tick);
+    };
+    zoomRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const stopViewAnimation = useCallback((): void => {
+    if (zoomRafRef.current !== null) {
+      cancelAnimationFrame(zoomRafRef.current);
+      zoomRafRef.current = null;
+    }
+    zoomTargetRef.current = null;
+  }, []);
+
+  useEffect(() => stopViewAnimation, [stopViewAnimation]);
+
+  const updateSetting = <K extends keyof GraphSettings>(key: K, value: GraphSettings[K]): void => {
+    setSettings((previous) => ({ ...previous, [key]: value }));
   };
 
-  const isEdgeActive = (relation: Relation): boolean => {
-    if (!activeId) return true;
-    return relation.from === activeId || relation.to === activeId;
+  const toggleLeft = (value: boolean): void => {
+    setLeftOpen(value);
+    writeOpen(LEFT_KEY, value);
   };
 
-  const openNode = (conceptId: Id): void => {
-    openConcept(conceptId);
+  const toggleRight = (value: boolean): void => {
+    setRightOpen(value);
+    writeOpen(RIGHT_KEY, value);
   };
 
-  const onBackgroundPointerDown = (event: ReactPointerEvent<SVGRectElement>): void => {
-    dragRef.current = {
+  const resetView = (): void => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    animateView({
+      x: (rect?.width ?? stageSize.w) / 2,
+      y: (rect?.height ?? stageSize.h) / 2,
+      k: 1,
+    });
+    sim.reheat(0.8);
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>): void => {
+    if (event.button !== 0) return;
+    const target = event.target as Element;
+    const nodeElement = target.closest<SVGGElement>('.fg-node');
+    const id = nodeElement?.dataset.id;
+    if (id) {
+      const node = nodeById.get(id);
+      if (!node) return;
+      nodeDragRef.current = {
+        id,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        nodeX: node.x,
+        nodeY: node.y,
+        moved: false,
+      };
+      sim.startDrag(id);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    stopViewAnimation();
+    panRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      originX: transform.x,
-      originY: transform.y,
+      originX: viewRef.current.x,
+      originY: viewRef.current.y,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
-  const onPointerMove = (event: ReactPointerEvent<SVGRectElement>): void => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    setTransform((previous) => ({
-      ...previous,
-      x: drag.originX + (event.clientX - drag.startX),
-      y: drag.originY + (event.clientY - drag.startY),
-    }));
+  const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>): void => {
+    const drag = nodeDragRef.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      sim.dragTo(drag.id, drag.nodeX + dx / viewRef.current.k, drag.nodeY + dy / viewRef.current.k);
+      return;
+    }
+    const pan = panRef.current;
+    if (pan && pan.pointerId === event.pointerId) {
+      const next = {
+        x: pan.originX + (event.clientX - pan.startX),
+        y: pan.originY + (event.clientY - pan.startY),
+        k: viewRef.current.k,
+      };
+      viewRef.current = next;
+      setView(next);
+    }
   };
 
-  const endDrag = (): void => {
-    dragRef.current = null;
+  const onPointerUp = (event: ReactPointerEvent<SVGSVGElement>): void => {
+    const drag = nodeDragRef.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      nodeDragRef.current = null;
+      sim.endDrag(drag.id);
+      if (!drag.moved) openConcept(drag.id);
+      return;
+    }
+    if (panRef.current?.pointerId === event.pointerId) panRef.current = null;
   };
 
-  if (!ready || (query.loading && concepts.length === 0)) {
+  const onPointerCancel = (event: ReactPointerEvent<SVGSVGElement>): void => {
+    const drag = nodeDragRef.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      nodeDragRef.current = null;
+      sim.endDrag(drag.id);
+    }
+    if (panRef.current?.pointerId === event.pointerId) panRef.current = null;
+  };
+
+  const onWheel = (event: ReactWheelEvent<SVGSVGElement>): void => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const mx = event.clientX - rect.left;
+    const my = event.clientY - rect.top;
+    const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+    const current = zoomTargetRef.current ?? viewRef.current;
+    const k = Math.min(3.5, Math.max(0.25, current.k * factor));
+    const scale = k / current.k;
+    animateView({
+      k,
+      x: mx - (mx - current.x) * scale,
+      y: my - (my - current.y) * scale,
+    });
+  };
+
+  if (!showGraph) {
     return (
-      <div className="kg-view kg-view--state">
-        <p className="wiki-muted">正在构建知识图谱…</p>
+      <div className="fg-page fg-page--state">
+        <p className="fg-state-text">加载中…</p>
       </div>
     );
   }
 
   return (
-    <div className="kg-view">
-      <header className="kg-header">
-        <div>
-          <p className="wiki-eyebrow">知识图谱</p>
-          <h1>概念之间的连接</h1>
-          <p className="wiki-muted kg-subtitle">
-            {concepts.length} 个概念 · {relations.length} 条关系 · 点击节点进入 Notion 风格词条
-          </p>
-        </div>
-        <div className="kg-header__controls">
-          <label className="kg-search">
-            <span className="sr-only">搜索概念</span>
-            <input
-              type="search"
-              placeholder="搜索概念、别名或摘要…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-          <div className="kg-filters" role="group" aria-label="关系筛选">
-            {(['all', 'prereq', 'applies', 'related'] as const).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                className={`kg-filter${kindFilter === kind ? ' kg-filter--active' : ''}`}
-                aria-pressed={kindFilter === kind}
-                onClick={() => setKindFilter(kind)}
-              >
-                {kind === 'all' ? '全部' : RELATION_LABEL[kind]}
-              </button>
-            ))}
-          </div>
-        </div>
-      </header>
+    <div className="fg-page">
+      <aside className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}`}>
+        <ConceptTree
+          concepts={concepts}
+          onOpenConcept={(conceptId) => openConcept(conceptId)}
+          onCollapse={() => toggleLeft(false)}
+        />
+      </aside>
+      {!leftOpen ? (
+        <button
+          type="button"
+          className="side-tab side-tab--left"
+          aria-label="展开概念栏"
+          onClick={() => toggleLeft(true)}
+        >
+          ›
+        </button>
+      ) : null}
 
-      <div className="kg-layout">
-        <div className="kg-canvas">
-          <div className="kg-toolbar">
-            <button
-              type="button"
-              className="kg-zoom-btn"
-              aria-label="放大"
-              onClick={() => setTransform((t) => ({ ...t, k: Math.min(2.2, t.k * 1.15) }))}
-            >
-              +
-            </button>
-            <button
-              type="button"
-              className="kg-zoom-btn"
-              aria-label="缩小"
-              onClick={() => setTransform((t) => ({ ...t, k: Math.max(0.6, t.k / 1.15) }))}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              className="kg-zoom-btn kg-zoom-btn--reset"
-              onClick={() => setTransform({ x: 0, y: 0, k: 1 })}
-            >
-              重置
-            </button>
-          </div>
-
-          <svg
-            className="kg-svg"
-            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            role="img"
-            aria-label="概念知识图谱"
-            onWheel={(event) => {
-              const factor = event.deltaY < 0 ? 1.08 : 0.92;
-              setTransform((t) => ({ ...t, k: Math.min(2.2, Math.max(0.6, t.k * factor)) }));
-            }}
-          >
+      <div className="fg-stage" ref={stageRef}>
+        <svg
+          ref={svgRef}
+          className="fg-svg"
+          role="img"
+          aria-label="概念知识图谱"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          onWheel={onWheel}
+        >
+          {settings.arrows ? (
             <defs>
-              {(['prereq', 'applies'] as const).map((kind) => (
-                <marker
-                  key={kind}
-                  id={`kg-arrow-${kind}`}
-                  viewBox="0 0 10 10"
-                  refX="26"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill={RELATION_COLOR[kind]} />
-                </marker>
-              ))}
+              <marker
+                id="fg-arrow"
+                viewBox="0 0 10 10"
+                refX="18"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#a9b4c4" />
+              </marker>
             </defs>
-            <rect
-              className="kg-bg"
-              x={0}
-              y={0}
-              width={WIDTH}
-              height={HEIGHT}
-              onPointerDown={onBackgroundPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-            />
-            <g transform={`translate(${transform.x} ${transform.y}) scale(${transform.k})`}>
-              {visibleRelations.map((relation) => {
-                const from = nodeById.get(relation.from);
-                const to = nodeById.get(relation.to);
-                if (!from || !to) return null;
-                const active = isEdgeActive(relation);
-                const dimmed = Boolean(activeId) && !active;
-                return (
-                  <line
-                    key={relation.id}
-                    x1={from.x}
-                    y1={from.y}
-                    x2={to.x}
-                    y2={to.y}
-                    stroke={RELATION_COLOR[relation.kind]}
-                    strokeWidth={active && activeId ? 2.4 : 1.4}
-                    strokeOpacity={dimmed ? 0.12 : 0.6}
-                    strokeDasharray={relation.kind === 'related' ? '6 6' : undefined}
-                    markerEnd={
-                      relation.kind === 'related' ? undefined : `url(#kg-arrow-${relation.kind})`
-                    }
-                  />
-                );
-              })}
+          ) : null}
+          <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+            {visibleRelations.map((relation) => {
+              const from = nodeById.get(relation.from);
+              const to = nodeById.get(relation.to);
+              if (!from || !to) return null;
+              const active = hoveredId !== null && (relation.from === hoveredId || relation.to === hoveredId);
+              const dimmed = hoveredId !== null && !active;
+              return (
+                <line
+                  key={relation.id}
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  stroke={active ? 'var(--accent)' : '#a9b4c4'}
+                  strokeWidth={(active ? 1.8 : 1) * settings.linkWidth}
+                  strokeOpacity={dimmed ? 0.1 : active ? 0.85 : 0.55}
+                  strokeDasharray={relation.kind === 'related' ? '5 5' : undefined}
+                  markerEnd={settings.arrows && relation.kind !== 'related' ? 'url(#fg-arrow)' : undefined}
+                />
+              );
+            })}
 
-              {nodes.map((node) => {
-                const dimmed = isDimmed(node.concept.id);
-                const active = activeId === node.concept.id;
-                const radius = 10 + Math.min(node.degree, 8) * 1.4;
-                const group = node.concept.group ?? 'foundation';
-                return (
-                  <g
-                    key={node.concept.id}
-                    className={`kg-node kg-node--${group}${active ? ' kg-node--active' : ''}${dimmed ? ' kg-node--dimmed' : ''}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${node.concept.name}：${node.concept.wiki.summary}`}
-                    transform={`translate(${node.x} ${node.y})`}
-                    onMouseEnter={() => setHoveredId(node.concept.id)}
-                    onMouseLeave={() => setHoveredId(null)}
-                    onFocus={() => setHoveredId(node.concept.id)}
-                    onBlur={() => setHoveredId(null)}
-                    onClick={() => {
-                      setSelectedId(node.concept.id);
-                      openNode(node.concept.id);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        openNode(node.concept.id);
+            {concepts.map((concept) => {
+              const node = nodeById.get(concept.id);
+              if (!node) return null;
+              const active = hoveredId === concept.id;
+              const neighbor = neighborIds.has(concept.id);
+              const searchMiss = normalizedSearch.length > 0 && !matchedIds.has(concept.id);
+              const dimmed =
+                searchMiss || (hoveredId !== null && !active && !neighbor);
+              const degree = degreeById.get(concept.id) ?? 0;
+              const radius = (4 + Math.sqrt(degree) * 1.5) * settings.nodeSize;
+              const labelOpacity = dimmed
+                ? 0.12
+                : active || neighbor
+                  ? 1
+                  : settings.textOpacity;
+              return (
+                <g
+                  key={concept.id}
+                  className={`fg-node${active ? ' fg-node--active' : ''}`}
+                  data-id={concept.id}
+                  transform={`translate(${node.x} ${node.y})`}
+                  style={{ opacity: dimmed ? 0.28 : 1 }}
+                  onMouseEnter={() => setHoveredId(concept.id)}
+                  onMouseLeave={() => setHoveredId(null)}
+                >
+                  <circle className="fg-node__halo" r={radius + 7} />
+                  <circle
+                    className="fg-node__dot"
+                    r={active ? radius * 1.35 : radius}
+                    fill={active ? 'var(--accent)' : neighbor ? '#5b6470' : '#98a3b1'}
+                  />
+                  <text className="fg-node__label" y={radius + 15} textAnchor="middle" style={{ opacity: labelOpacity }}>
+                    {concept.name}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      </div>
+
+      <aside className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}`}>
+        <div className="concept-tree">
+          <div className="side-panel__head">
+            <span className="side-panel__title">图谱</span>
+            <button
+              type="button"
+              className="side-panel__icon"
+              onClick={() => toggleRight(false)}
+              aria-label="收起图谱设置"
+            >
+              ›
+            </button>
+          </div>
+          <div className="fg-controls">
+            <section className="fg-section">
+              <h3>筛选</h3>
+              <input
+                className="side-search"
+                type="search"
+                placeholder="筛选节点…"
+                aria-label="筛选节点"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <div className="fg-kinds">
+                {(['prereq', 'applies', 'related'] as const).map((kind) => (
+                  <label key={kind} className="fg-check">
+                    <input
+                      type="checkbox"
+                      checked={kinds[kind]}
+                      onChange={() =>
+                        setKinds((previous) => ({ ...previous, [kind]: !previous[kind] }))
                       }
-                    }}
-                  >
-                    <circle r={radius + 7} className="kg-node__halo" />
-                    <circle r={radius} className="kg-node__dot" />
-                    {node.concept.icon ? (
-                      <text y={4} textAnchor="middle" className="kg-node__icon">
-                        {node.concept.icon}
-                      </text>
-                    ) : null}
-                    <text
-                      y={radius + 19}
-                      textAnchor="middle"
-                      className="kg-node__label"
-                    >
-                      {node.concept.name}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          </svg>
+                    />
+                    {RELATION_LABEL[kind]}
+                  </label>
+                ))}
+              </div>
+            </section>
 
-          <div className="kg-legend">
-            <div className="kg-legend__group">
-              <span className="kg-legend__title">概念分组</span>
-              {Object.entries(GROUP_LABEL).map(([group, label]) => (
-                <span key={group} className="kg-legend__item">
-                  <i className={`kg-legend__dot kg-legend__dot--${group}`} />
-                  {label}
+            <section className="fg-section">
+              <h3>显示</h3>
+              <label className="fg-slider">
+                <span>
+                  文字透明度 <b>{settings.textOpacity.toFixed(2)}</b>
                 </span>
-              ))}
-            </div>
-            <div className="kg-legend__group">
-              <span className="kg-legend__title">关系</span>
-              {Object.entries(RELATION_LABEL).map(([kind, label]) => (
-                <span key={kind} className="kg-legend__item">
-                  <i
-                    className="kg-legend__line"
-                    style={{ backgroundColor: RELATION_COLOR[kind as RelationKind] }}
-                  />
-                  {label}
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={settings.textOpacity}
+                  onChange={(event) => updateSetting('textOpacity', Number(event.target.value))}
+                />
+              </label>
+              <label className="fg-slider">
+                <span>
+                  节点大小 <b>{settings.nodeSize.toFixed(2)}</b>
                 </span>
-              ))}
-            </div>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2"
+                  step="0.05"
+                  value={settings.nodeSize}
+                  onChange={(event) => updateSetting('nodeSize', Number(event.target.value))}
+                />
+              </label>
+              <label className="fg-slider">
+                <span>
+                  连线粗细 <b>{settings.linkWidth.toFixed(2)}</b>
+                </span>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2.5"
+                  step="0.1"
+                  value={settings.linkWidth}
+                  onChange={(event) => updateSetting('linkWidth', Number(event.target.value))}
+                />
+              </label>
+              <label className="fg-check">
+                <input
+                  type="checkbox"
+                  checked={settings.arrows}
+                  onChange={(event) => updateSetting('arrows', event.target.checked)}
+                />
+                箭头
+              </label>
+            </section>
+
+            <section className="fg-section">
+              <h3>力度</h3>
+              <label className="fg-slider">
+                <span>
+                  图谱向心力 <b>{settings.centerForce.toFixed(2)}</b>
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={settings.centerForce}
+                  onChange={(event) => updateSetting('centerForce', Number(event.target.value))}
+                />
+              </label>
+              <label className="fg-slider">
+                <span>
+                  节点间斥力 <b>{Math.round(settings.repulsion)}</b>
+                </span>
+                <input
+                  type="range"
+                  min="300"
+                  max="2000"
+                  step="50"
+                  value={settings.repulsion}
+                  onChange={(event) => updateSetting('repulsion', Number(event.target.value))}
+                />
+              </label>
+              <label className="fg-slider">
+                <span>
+                  连线距离 <b>{Math.round(settings.linkDistance)}</b>
+                </span>
+                <input
+                  type="range"
+                  min="60"
+                  max="220"
+                  step="5"
+                  value={settings.linkDistance}
+                  onChange={(event) => updateSetting('linkDistance', Number(event.target.value))}
+                />
+              </label>
+              <label className="fg-slider">
+                <span>
+                  连线拉力 <b>{settings.linkForce.toFixed(3)}</b>
+                </span>
+                <input
+                  type="range"
+                  min="0.01"
+                  max="0.15"
+                  step="0.005"
+                  value={settings.linkForce}
+                  onChange={(event) => updateSetting('linkForce', Number(event.target.value))}
+                />
+              </label>
+            </section>
+
+            <button type="button" className="fg-reset" onClick={resetView}>
+              重置视图
+            </button>
           </div>
         </div>
-
-        <aside className="kg-side" aria-label="图谱信息">
-          {activeNode ? (
-            <div className="kg-side__card">
-              <span className="kg-side__eyebrow">
-                {activeNode.concept.group ? GROUP_LABEL[activeNode.concept.group] : '概念'} ·{' '}
-                {activeNode.degree} 条关系
-              </span>
-              <h2>
-                {activeNode.concept.icon ? (
-                  <span className="kg-side__icon">{activeNode.concept.icon}</span>
-                ) : null}
-                {activeNode.concept.name}
-              </h2>
-              <p>{activeNode.concept.wiki.summary}</p>
-              {activeNode.concept.aliases.length > 0 ? (
-                <p className="wiki-muted wiki-small">
-                  别名：{activeNode.concept.aliases.join(' / ')}
-                </p>
-              ) : null}
-              <button
-                type="button"
-                className="wiki-btn wiki-btn--primary"
-                onClick={() => openNode(activeNode.concept.id)}
-              >
-                打开词条
-              </button>
-            </div>
-          ) : (
-            <div className="kg-side__card kg-side__card--hint">
-              <h2>如何探索</h2>
-              <ul>
-                <li>悬停或聚焦节点，高亮它的一跳关系。</li>
-                <li>点击节点进入 Notion 风格词条页。</li>
-                <li>拖动空白区域平移，滚轮或按钮缩放。</li>
-                <li>用搜索与关系筛选快速定位概念。</li>
-              </ul>
-            </div>
-          )}
-
-          <div className="kg-side__card">
-            <h3>全部概念（{concepts.length}）</h3>
-            <ul className="kg-side__list">
-              {concepts
-                .slice()
-                .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-                .map((concept) => (
-                  <li key={concept.id}>
-                    <button
-                      type="button"
-                      className={`kg-side__link${
-                        normalizedSearch && !matchedIds.has(concept.id) ? ' kg-side__link--dim' : ''
-                      }`}
-                      onClick={() => openConcept(concept.id)}
-                      onMouseEnter={() => setHoveredId(concept.id)}
-                      onMouseLeave={() => setHoveredId(null)}
-                    >
-                      {concept.icon ? (
-                        <span className="kg-side__link-icon">{concept.icon}</span>
-                      ) : null}
-                      {concept.name}
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        </aside>
-      </div>
+      </aside>
+      {!rightOpen ? (
+        <button
+          type="button"
+          className="side-tab side-tab--right"
+          aria-label="展开图谱设置"
+          onClick={() => toggleRight(true)}
+        >
+          ‹
+        </button>
+      ) : null}
     </div>
   );
 }

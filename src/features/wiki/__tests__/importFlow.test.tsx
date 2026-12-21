@@ -210,7 +210,7 @@ describe('ImportPreview 与 ChangePreview 流程', () => {
 });
 
 describe('WikiView', () => {
-  it('展示种子 Wiki、来源证据、展开局部图并编辑我的解释', async () => {
+  it('展示知识卡片图板，双击文本卡片即可编辑并写回 Wiki', async () => {
     const store = await seededStore();
     render(
       <NavigationProvider>
@@ -219,30 +219,25 @@ describe('WikiView', () => {
     );
 
     expect(await screen.findByRole('heading', { name: '温度采样' })).toBeInTheDocument();
-    expect(screen.getByText(/在采样前用温度 T 缩放 logits/)).toBeInTheDocument();
+    const summaryText = await screen.findByText(/在采样前用温度 T 缩放 logits/);
     expect(screen.getByRole('heading', { name: '数学形式' })).toBeInTheDocument();
-    expect(screen.getByText('Temperature Sampling')).toBeInTheDocument();
-    expect(screen.getByText(/来源证据（\d+）/)).toBeInTheDocument();
-    expect(screen.getByText('在哪用过')).toBeInTheDocument();
+    expect(document.querySelectorAll('.board-card--dynamic').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.board-card--code').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.board-card--youtube').length).toBeGreaterThan(0);
+    fireEvent.doubleClick(summaryText);
+    const editor = screen.getByLabelText('编辑卡片内容');
+    fireEvent.change(editor, { target: { value: '我的新摘要：温度控制采样随机性。' } });
+    fireEvent.blur(editor);
 
-    fireEvent.click(screen.getByRole('button', { name: '查看关系' }));
-    expect(await screen.findByRole('heading', { name: '关系视图' })).toBeInTheDocument();
-    expect(await screen.findByRole('img', { name: '温度采样 的一跳局部图' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Softmax/).length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole('button', { name: '编辑我的解释' }));
-    const summaryInput = screen.getByLabelText('摘要');
-    fireEvent.change(summaryInput, { target: { value: '我的新摘要：温度控制采样随机性。' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存到 Wiki' }));
-
-    await screen.findByText(/已保存你的解释到 Wiki/);
-    const concept = await store.getConcept('temperature-sampling');
-    expect(concept?.wiki.summary).toBe('我的新摘要：温度控制采样随机性。');
-    expect(concept?.wiki.updatedBy).toBe('user');
-    expect(concept?.wiki.revision).toBe(2);
+    await waitFor(async () => {
+      const concept = await store.getConcept('temperature-sampling');
+      expect(concept?.wiki.summary).toBe('我的新摘要：温度控制采样随机性。');
+      expect(concept?.wiki.updatedBy).toBe('user');
+      expect(concept?.wiki.revision).toBe(2);
+    });
   });
 
-  it('点击来源证据在右栏打开旁证并高亮原文引文', async () => {
+  it('左右栏可收起，点击引用在旁证面板高亮原文', async () => {
     const store = await seededStore();
     render(
       <NavigationProvider>
@@ -251,8 +246,16 @@ describe('WikiView', () => {
       </NavigationProvider>
     );
     await screen.findByRole('heading', { name: '温度采样' });
-    const buttons = await screen.findAllByRole('button', { name: '查看原文' });
-    fireEvent.click(buttons[0]);
+
+    fireEvent.click(screen.getByRole('button', { name: '收起概念栏' }));
+    expect(screen.getByRole('button', { name: '展开概念栏' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开概念栏' }));
+    fireEvent.click(screen.getByRole('button', { name: '收起引用栏' }));
+    expect(screen.getByRole('button', { name: '展开引用栏' })).toBeInTheDocument();
+
+    const quotes = document.querySelectorAll<HTMLButtonElement>('.rail-quote');
+    expect(quotes.length).toBeGreaterThan(0);
+    fireEvent.click(quotes[0]);
 
     await waitFor(() =>
       expect(document.querySelector('aside[aria-label="旁证"]')?.textContent).toContain(

@@ -1,28 +1,30 @@
-// 概念 Wiki 页：Notion 风格词条（富文本 / LaTeX / 表格 / 图片 / 视频 / Notebook / Intelligent UI）
-// + 右侧资源栏（本地文件、网络链接、GitHub 引用、相关概念）+ 原有导入、编辑、关系与证据链路。
-
-import { useEffect, useMemo, useState } from 'react';
+// 概念页：点阵笔记本上的知识卡片图板（文本 / 动态 UI / 视频 / 代码 / 图片）
+// 卡片可拖动、缩放、旋转，双击文本卡片即可编辑；左右栏均可收起。
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
   usePanel,
   type ChangeSet,
   type Concept,
-  type ConceptGroup,
+  type ConceptResource,
   type Evidence,
   type Id,
   type Relation,
+  type RelationKind,
   type ResearchPage,
   type Source,
   type Store,
-  type WikiSection,
+  type WikiBlock,
 } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
 import { findMentions } from './aliasMatch';
 import { ChangePreview } from './ChangePreview';
-import { ConceptRail } from './ConceptRail';
-import { GraphPanel } from './graphBridge';
-import { ImportDialog } from './ImportDialog';
-import { ImportPreview } from './ImportPreview';
+import { ConceptTree } from './ConceptTree';
+import { InlineText } from './rich/InlineText';
+import { FunctionLab } from './rich/FunctionLab';
+import { NotebookCell } from './rich/NotebookCell';
 import { WikiBlocks } from './rich/WikiBlocks';
+import { YouTubeEmbed } from './rich/YouTubeEmbed';
 import { WikiStoreBoundary, WikiStoreProvider, useWikiStore } from './storeBridge';
 import { useStoreQuery } from './useStoreQuery';
 
@@ -42,27 +44,316 @@ interface WikiData {
   pages: ResearchPage[];
 }
 
-const UPDATED_BY_LABEL: Record<Concept['wiki']['updatedBy'], string> = {
-  seed: '种子',
-  user: '我（用户）',
-  model: '模型草稿',
+type CardType = 'text' | 'dynamic' | 'youtube' | 'code' | 'image';
+type LayoutMode = 'single' | 'double' | 'triple';
+
+interface BoardCardModel {
+  id: string;
+  type: CardType;
+  heading?: string;
+  body?: string;
+  blocks?: WikiBlock[];
+  blocksBefore?: WikiBlock[];
+  blocksAfter?: WikiBlock[];
+  block?: WikiBlock;
+  extraBlocks?: WikiBlock[];
+  source:
+    | { kind: 'summary' }
+    | { kind: 'section'; index: number }
+    | { kind: 'block'; sectionIndex: number };
+}
+
+interface CardLayout {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+}
+
+interface BoardLayout {
+  mode: LayoutMode;
+  cards: Record<string, CardLayout>;
+}
+
+const CELL = 24;
+const GAP = 1;
+const PAD = 16;
+
+const LEFT_KEY = 'concept-orbit:concept-left';
+const RIGHT_KEY = 'concept-orbit:concept-right';
+
+const INTERACTIVE_BLOCKS = new Set<WikiBlock['kind']>([
+  'functionLab',
+  'youtube',
+  'notebook',
+  'image',
+]);
+
+const RELATION_LABEL: Record<RelationKind, string> = {
+  prereq: '前置',
+  applies: '应用',
+  related: '相关',
 };
 
-const GROUP_LABEL: Record<ConceptGroup, string> = {
-  foundation: '基础概念',
-  attention: '注意力机制',
-  architecture: 'Transformer 架构',
-  generation: '生成与解码',
-  training: '训练目标',
-};
-
-function formatTime(iso: string): string {
-  if (!iso) return '';
+function readOpen(key: string, fallback: boolean): boolean {
   try {
-    return new Date(iso).toLocaleString('zh-CN', { hour12: false });
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value === '1';
   } catch {
-    return iso;
+    return fallback;
   }
+}
+
+function writeOpen(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    // 忽略隐私模式写入失败
+  }
+}
+
+function storageKey(conceptId: Id): string {
+  return `concept-orbit:board:${conceptId}`;
+}
+
+function readStoredLayout(conceptId: Id): BoardLayout | null {
+  try {
+    const raw = window.localStorage.getItem(storageKey(conceptId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BoardLayout;
+    if (!parsed || typeof parsed !== 'object' || !parsed.cards || typeof parsed.cards !== 'object') {
+      return null;
+    }
+    if (parsed.mode !== 'single' && parsed.mode !== 'double' && parsed.mode !== 'triple') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function persistLayout(conceptId: Id, layout: BoardLayout): void {
+  try {
+    window.localStorage.setItem(storageKey(conceptId), JSON.stringify(layout));
+  } catch {
+    // 忽略隐私模式写入失败
+  }
+}
+
+function buildCards(concept: Concept): BoardCardModel[] {
+  const cards: BoardCardModel[] = [];
+  cards.push({
+    id: 'summary',
+    type: 'text',
+    body: concept.wiki.summary,
+    source: { kind: 'summary' },
+  });
+  concept.wiki.sections.forEach((section, sectionIndex) => {
+    const blocks = section.blocks ?? [];
+    const interactive = blocks.filter((block) => INTERACTIVE_BLOCKS.has(block.kind));
+    const nonImageInteractive = interactive.filter((block) => block.kind !== 'image');
+    const inlineBlocks = blocks.filter((block) => !INTERACTIVE_BLOCKS.has(block.kind));
+    const source = { kind: 'block' as const, sectionIndex };
+
+    // 动态 UI / 可运行代码小节：把标题、正文、文字块与交互块合并为同一张卡
+    const mergeableKinds = nonImageInteractive.every(
+      (block) =>
+        block.kind === nonImageInteractive[0].kind &&
+        (block.kind === 'functionLab' || block.kind === 'notebook')
+    );
+    if (nonImageInteractive.length >= 1 && mergeableKinds) {
+      const first = nonImageInteractive[0];
+      const firstIndex = blocks.indexOf(first);
+      const beforeBlocks = blocks
+        .slice(0, firstIndex)
+        .filter((block) => !INTERACTIVE_BLOCKS.has(block.kind));
+      const afterBlocks = inlineBlocks.filter((block) => !beforeBlocks.includes(block));
+      const type: CardType = first.kind === 'functionLab' ? 'dynamic' : 'code';
+      cards.push({
+        id: `sec-${sectionIndex}-blk-${firstIndex}`,
+        type,
+        heading: section.heading,
+        body: section.body,
+        blocksBefore: beforeBlocks,
+        blocksAfter: afterBlocks,
+        block: first,
+        extraBlocks: nonImageInteractive.slice(1),
+        source,
+      });
+      blocks.forEach((block, blockIndex) => {
+        if (block.kind === 'image') {
+          cards.push({ id: `sec-${sectionIndex}-blk-${blockIndex}`, type: 'image', block, source });
+        }
+      });
+      return;
+    }
+
+    if (section.heading || section.body.trim() || inlineBlocks.length > 0) {
+      cards.push({
+        id: `sec-${sectionIndex}-text`,
+        type: 'text',
+        heading: section.heading,
+        body: section.body,
+        blocks: inlineBlocks,
+        source: { kind: 'section', index: sectionIndex },
+      });
+    }
+    blocks.forEach((block, blockIndex) => {
+      const id = `sec-${sectionIndex}-blk-${blockIndex}`;
+      if (block.kind === 'functionLab') cards.push({ id, type: 'dynamic', block, source });
+      else if (block.kind === 'youtube') cards.push({ id, type: 'youtube', block, source });
+      else if (block.kind === 'notebook') cards.push({ id, type: 'code', block, source });
+      else if (block.kind === 'image') cards.push({ id, type: 'image', block, source });
+    });
+  });
+  return cards;
+}
+
+function estimateHeight(card: BoardCardModel, widthUnits: number): number {
+  if (card.type === 'image') return 12;
+  const charsPerLine = Math.max(20, Math.floor((widthUnits * CELL - 32) / 14));
+  let lines = 0;
+  if (card.heading) lines += 1;
+  if (card.body) lines += Math.ceil(card.body.length / charsPerLine) + 1;
+  const textBlocks = [...(card.blocks ?? []), ...(card.blocksBefore ?? []), ...(card.blocksAfter ?? [])];
+  for (const block of textBlocks) {
+    if (block.kind === 'formula') lines += 3;
+    else if (block.kind === 'table') lines += 3 + block.rows.length;
+    else if (block.kind === 'list') lines += block.items.length + 1;
+    else if (block.kind === 'callout') lines += 3;
+    else if (block.kind === 'quote') lines += 2;
+    else if (block.kind === 'conceptLinks') lines += 2;
+    else lines += 2;
+  }
+  const extraCount = card.extraBlocks?.length ?? 0;
+  const base =
+    card.type === 'dynamic'
+      ? 19 + extraCount * 19
+      : card.type === 'youtube'
+        ? 13 + extraCount * 13
+        : card.type === 'code'
+          ? 15 + extraCount * 15
+          : 0;
+  if (card.type === 'text') return Math.max(5, Math.min(42, lines + 2));
+  return Math.min(60, base + lines);
+}
+
+function columnWidth(cols: number, mode: LayoutMode): { count: number; width: number } {
+  const count = mode === 'single' ? 1 : mode === 'double' ? 2 : 3;
+  if (count === 1) return { count, width: cols };
+  return { count, width: Math.max(8, Math.floor((cols - (count - 1) * GAP) / count)) };
+}
+
+function rectsOverlap(a: CardLayout, b: CardLayout): boolean {
+  return (
+    a.x < b.x + b.w + GAP &&
+    a.x + a.w + GAP > b.x &&
+    a.y < b.y + b.h + GAP &&
+    a.y + a.h + GAP > b.y
+  );
+}
+
+/**
+ * 自动弹开算法：
+ * - 卡片之间保留 GAP（1 格 = 24px）缓冲，进入缓冲范围即视为碰撞；
+ * - 被拖动/缩放的卡片保持不动，相邻卡片沿最小穿透方向（水平或垂直）被推开；
+ * - 推开后继续检查它与其他卡片的碰撞，形成链式弹开，最多 4 层、单卡最多被推 4 次；
+ * - 卡片位置限制在画布列宽内，水平推不动时自动改推垂直方向。
+ */
+function resolveCollisions(
+  input: Record<string, CardLayout>,
+  movedId: string,
+  cols: number
+): Record<string, CardLayout> {
+  const cards: Record<string, CardLayout> = { ...input };
+  const queue: string[] = [movedId];
+  const pushCount = new Map<string, number>();
+  let guard = 0;
+  while (queue.length > 0 && guard < 160) {
+    guard += 1;
+    const id = queue.shift() as string;
+    const current = cards[id];
+    if (!current) continue;
+    if ((pushCount.get(id) ?? 0) >= 4) continue;
+    for (const otherId of Object.keys(cards)) {
+      if (otherId === id) continue;
+      const other = cards[otherId];
+      if (!rectsOverlap(current, other)) continue;
+      const overlapX = Math.min(
+        current.x + current.w + GAP - other.x,
+        other.x + other.w + GAP - current.x
+      );
+      const overlapY = Math.min(
+        current.y + current.h + GAP - other.y,
+        other.y + other.h + GAP - current.y
+      );
+      const pushRight = current.x + current.w / 2 <= other.x + other.w / 2;
+      const pushDown = current.y + current.h / 2 <= other.y + other.h / 2;
+      const candidateX: CardLayout = {
+        ...other,
+        x: Math.min(
+          Math.max(0, cols - other.w),
+          Math.max(0, pushRight ? current.x + current.w + GAP : current.x - GAP - other.w)
+        ),
+      };
+      const candidateY: CardLayout = {
+        ...other,
+        y: Math.max(0, pushDown ? current.y + current.h + GAP : current.y - GAP - other.h),
+      };
+      const xValid = !rectsOverlap(current, candidateX);
+      const yValid = !rectsOverlap(current, candidateY);
+      let next: CardLayout;
+      if (overlapX <= overlapY) {
+        if (xValid) next = candidateX;
+        else if (yValid) next = candidateY;
+        else next = overlapX < overlapY ? candidateX : candidateY;
+      } else if (yValid) {
+        next = candidateY;
+      } else if (xValid) {
+        next = candidateX;
+      } else {
+        next = candidateY;
+      }
+      if (next.x !== other.x || next.y !== other.y) {
+        cards[otherId] = next;
+        pushCount.set(otherId, (pushCount.get(otherId) ?? 0) + 1);
+        queue.push(otherId);
+      }
+    }
+  }
+  return cards;
+}
+
+function normalizeLayout(layout: BoardLayout, cols: number): BoardLayout {
+  let cards = { ...layout.cards };
+  for (const id of Object.keys(cards)) {
+    cards = resolveCollisions(cards, id, cols);
+  }
+  return { ...layout, cards };
+}
+
+function buildLayout(cards: BoardCardModel[], cols: number, mode: LayoutMode): BoardLayout {
+  const { count, width } = columnWidth(cols, mode);
+  const heights = new Array<number>(count).fill(0);
+  const layoutCards: Record<string, CardLayout> = {};
+  for (const card of cards) {
+    let target = 0;
+    for (let index = 1; index < count; index++) {
+      if (heights[index] < heights[target]) target = index;
+    }
+    const height = estimateHeight(card, width);
+    layoutCards[card.id] = {
+      x: target * (width + GAP),
+      y: heights[target],
+      w: width,
+      h: height,
+      rot: 0,
+    };
+    heights[target] = heights[target] + height + GAP;
+  }
+  return { mode, cards: layoutCards };
 }
 
 function WikiEvidencePanel({
@@ -90,14 +381,11 @@ function WikiEvidencePanel({
     }
   );
 
-  if (query.loading) {
-    return <p className="wiki-muted">正在读取旁证…</p>;
-  }
+  if (query.loading) return <p className="wiki-muted">正在读取旁证…</p>;
   if (!query.data.evidence || !query.data.source || !query.data.segment) {
     return (
       <div className="wiki-evidence-panel">
         <p className="wiki-error">来源缺失，请补充来源或重新导入原文。</p>
-        <p className="wiki-muted wiki-small mono">evidenceId: {evidenceId}</p>
         <button type="button" className="wiki-btn" onClick={onClose}>
           关闭
         </button>
@@ -178,16 +466,60 @@ function WikiPanelHost() {
   return null;
 }
 
-function WikiViewInner({ conceptId }: WikiViewProps) {
+function ResourceRow({
+  resource,
+  onOpenEvidence,
+}: {
+  resource: ConceptResource;
+  onOpenEvidence: (evidenceId: Id) => void;
+}) {
+  const body = (
+    <>
+      <span className="rail-row__title">{resource.title}</span>
+      {resource.meta ? <span className="rail-row__meta">{resource.meta}</span> : null}
+    </>
+  );
+  if (resource.evidenceId) {
+    return (
+      <li>
+        <button
+          type="button"
+          className="rail-row"
+          onClick={() => onOpenEvidence(resource.evidenceId as Id)}
+        >
+          {body}
+        </button>
+      </li>
+    );
+  }
+  if (resource.href?.startsWith('#')) {
+    return (
+      <li>
+        <a className="rail-row" href={resource.href}>
+          {body}
+        </a>
+      </li>
+    );
+  }
+  if (resource.href) {
+    return (
+      <li>
+        <a className="rail-row" href={resource.href} target="_blank" rel="noreferrer">
+          {body}
+        </a>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <span className="rail-row">{body}</span>
+    </li>
+  );
+}
+
+function WikiBoardInner({ conceptId }: WikiViewProps) {
   const { store, ready } = useWikiStore();
-  const {
-    openConcept,
-    openGraph,
-    openResearch,
-    openSources,
-    openEvidence,
-    openChangePreview,
-  } = useNavigation();
+  const { openConcept, openGraph, openResearch, openEvidence, openSources } = useNavigation();
 
   const query = useStoreQuery<WikiData>(
     async () => {
@@ -215,23 +547,120 @@ function WikiViewInner({ conceptId }: WikiViewProps) {
     }
   );
 
-  const [showRelations, setShowRelations] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [previewSource, setPreviewSource] = useState<Source | undefined>(undefined);
-  const [editing, setEditing] = useState(false);
-  const [draftSummary, setDraftSummary] = useState('');
-  const [draftSections, setDraftSections] = useState<WikiSection[]>([]);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
   const { concept, concepts, relations, evidences, sources, changeSets, pages } = query.data;
 
+  const [leftOpen, setLeftOpen] = useState(() => readOpen(LEFT_KEY, true));
+  const [rightOpen, setRightOpen] = useState(() => readOpen(RIGHT_KEY, true));
+  const [cols, setCols] = useState(0);
+  const [layout, setLayout] = useState<BoardLayout | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  const [panning, setPanning] = useState(false);
+
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const panRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    left: number;
+    top: number;
+  } | null>(null);
+  const layoutRef = useRef<BoardLayout | null>(null);
+  layoutRef.current = layout;
+  const layoutConceptRef = useRef<Id | null>(null);
+  const cancelEditRef = useRef(false);
+  const dragRef = useRef<{
+    id: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+    kind: 'move' | 'resize';
+    moved: boolean;
+  } | null>(null);
+
+  const cards = useMemo(() => (concept ? buildCards(concept) : []), [concept]);
+
+  // 概念切换时重置布局与编辑态
   useEffect(() => {
-    setEditing(false);
-    setStatusMessage(null);
-    setShowRelations(false);
+    layoutConceptRef.current = null;
+    setLayout(null);
+    setEditingId(null);
+    setActiveDragId(null);
   }, [conceptId]);
+
+  // 测量画布宽度换算网格列数（概念加载完成、画布挂载后重新测量）
+  const hasConcept = Boolean(concept);
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const update = (): void => {
+      const width = element.getBoundingClientRect().width;
+      setCols(Math.max(8, Math.floor((width - PAD * 2) / CELL)));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasConcept]);
+
+  // 初始化或读取持久化布局
+  useEffect(() => {
+    if (!concept || cards.length === 0 || cols === 0) return;
+    if (layoutConceptRef.current === concept.id) return;
+    layoutConceptRef.current = concept.id;
+    const stored = readStoredLayout(concept.id);
+    setLayout(stored ? normalizeLayout(stored, cols) : buildLayout(cards, cols, 'single'));
+  }, [concept, cards, cols]);
+
+  // 左右栏收起/展开导致画布列数变化时，按比例压缩卡片横向布局，保持挤压而非覆盖
+  const prevColsRef = useRef(0);
+  useEffect(() => {
+    if (cols === 0) return;
+    const previousCols = prevColsRef.current;
+    prevColsRef.current = cols;
+    if (previousCols === 0 || previousCols === cols) return;
+    setLayout((previous) => {
+      if (!previous) return previous;
+      const ratio = cols / previousCols;
+      let cards = { ...previous.cards };
+      for (const id of Object.keys(cards)) {
+        const card = cards[id];
+        const w = Math.min(cols, Math.max(8, Math.round(card.w * ratio)));
+        const x = Math.min(Math.max(0, cols - w), Math.round(card.x * ratio));
+        cards[id] = { ...card, x, w };
+      }
+      for (const id of Object.keys(cards)) {
+        cards = resolveCollisions(cards, id, cols);
+      }
+      return { ...previous, cards };
+    });
+  }, [cols]);
+
+  // 新出现的卡片（如导入更新后）追加到画布底部
+  useEffect(() => {
+    if (!layout || cards.length === 0) return;
+    const missing = cards.filter((card) => !layout.cards[card.id]);
+    if (missing.length === 0) return;
+    setLayout((previous) => {
+      if (!previous) return previous;
+      const nextCards = { ...previous.cards };
+      let bottom = 0;
+      for (const item of Object.values(nextCards)) bottom = Math.max(bottom, item.y + item.h);
+      const { width } = columnWidth(cols, previous.mode);
+      for (const card of missing) {
+        const height = estimateHeight(card, width);
+        nextCards[card.id] = { x: 0, y: bottom, w: width, h: height, rot: 0 };
+        bottom += height + GAP;
+      }
+      return { ...previous, cards: nextCards };
+    });
+  }, [cards, layout, cols]);
 
   const evidenceById = useMemo(() => {
     const map = new Map<Id, Evidence>();
@@ -298,425 +727,673 @@ function WikiViewInner({ conceptId }: WikiViewProps) {
   }, [concept, pages]);
 
   const usedInMentions = useMemo(() => {
-    if (!concept)
-      return [] as Array<{ source: Source; segment: Source['segments'][number]; count: number }>;
-    const result: Array<{ source: Source; segment: Source['segments'][number]; count: number }> =
-      [];
+    if (!concept) return 0;
+    let total = 0;
     for (const source of sources) {
       for (const segment of source.segments) {
-        const mentions = findMentions(segment.text, [concept]);
-        if (mentions.length > 0) result.push({ source, segment, count: mentions.length });
+        total += findMentions(segment.text, [concept]).length;
       }
     }
-    return result;
+    return total;
   }, [concept, sources]);
+
+  const neighbors = useMemo(() => {
+    if (!concept) return [] as Array<{ concept: Concept; label: string }>;
+    const conceptById = new Map(concepts.map((item) => [item.id, item]));
+    const map = new Map<Id, { concept: Concept; labels: string[] }>();
+    for (const relation of relations) {
+      if (relation.from !== concept.id && relation.to !== concept.id) continue;
+      const otherId = relation.from === concept.id ? relation.to : relation.from;
+      const other = conceptById.get(otherId);
+      if (!other) continue;
+      const entry = map.get(otherId) ?? { concept: other, labels: [] };
+      const label = RELATION_LABEL[relation.kind];
+      if (!entry.labels.includes(label)) entry.labels.push(label);
+      map.set(otherId, entry);
+    }
+    return Array.from(map.values())
+      .map((entry) => ({ concept: entry.concept, label: entry.labels.join('/') }))
+      .sort((a, b) => a.concept.name.localeCompare(b.concept.name, 'zh-CN'));
+  }, [concept, concepts, relations]);
+
+  const applyMode = (mode: LayoutMode): void => {
+    if (!concept || cards.length === 0 || cols === 0) return;
+    const next = buildLayout(cards, cols, mode);
+    setLayout(next);
+    persistLayout(concept.id, next);
+  };
+
+  const startEdit = (card: BoardCardModel): void => {
+    cancelEditRef.current = false;
+    setEditingId(card.id);
+    setDraft(card.body ?? '');
+  };
+
+  const commitEdit = async (card: BoardCardModel): Promise<void> => {
+    if (!concept || editingId !== card.id) return;
+    if (cancelEditRef.current) {
+      cancelEditRef.current = false;
+      return;
+    }
+    const nextText = draft.trim();
+    const source = card.source;
+    const sectionIndex = source.kind === 'section' ? source.index : -1;
+    const currentText =
+      source.kind === 'summary'
+        ? concept.wiki.summary
+        : sectionIndex >= 0
+          ? (concept.wiki.sections[sectionIndex]?.body ?? '')
+          : '';
+    setEditingId(null);
+    if (nextText === currentText) return;
+    const now = new Date().toISOString();
+    const nextConcept: Concept =
+      source.kind === 'summary'
+        ? {
+            ...concept,
+            wiki: {
+              ...concept.wiki,
+              summary: nextText,
+              revision: concept.wiki.revision + 1,
+              updatedAt: now,
+              updatedBy: 'user',
+            },
+          }
+        : {
+            ...concept,
+            wiki: {
+              ...concept.wiki,
+              sections: concept.wiki.sections.map((section, index) =>
+                index === sectionIndex ? { ...section, body: nextText } : section
+              ),
+              revision: concept.wiki.revision + 1,
+              updatedAt: now,
+              updatedBy: 'user',
+            },
+          };
+    await store.putConcept(nextConcept);
+  };
+
+  const onCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>, cardId: string): void => {
+    if (event.button !== 0) return;
+    const target = event.target as Element;
+    if (target.closest('button, a, input, textarea, select, iframe, label, [data-nodrag]')) return;
+    if (editingId === cardId) return;
+    const position = layout?.cards[cardId];
+    if (!position) return;
+    dragRef.current = {
+      id: cardId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origX: position.x,
+      origY: position.y,
+      origW: position.w,
+      origH: position.h,
+      kind: 'move',
+      moved: false,
+    };
+  };
+
+  const onResizePointerDown = (event: ReactPointerEvent<HTMLButtonElement>, cardId: string): void => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    const position = layout?.cards[cardId];
+    if (!position) return;
+    dragRef.current = {
+      id: cardId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origX: position.x,
+      origY: position.y,
+      origW: position.w,
+      origH: position.h,
+      kind: 'resize',
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onCardPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved && drag.kind === 'move') {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    drag.moved = true;
+    setActiveDragId(drag.id);
+    const dxCells = Math.round(dx / CELL);
+    const dyCells = Math.round(dy / CELL);
+    setLayout((previous) => {
+      if (!previous) return previous;
+      const card = previous.cards[drag.id];
+      if (!card) return previous;
+      if (drag.kind === 'move') {
+        const maxX = Math.max(0, cols - card.w);
+        const moved = {
+          ...card,
+          x: Math.min(maxX, Math.max(0, drag.origX + dxCells)),
+          y: Math.max(0, drag.origY + dyCells),
+        };
+        return {
+          ...previous,
+          cards: resolveCollisions({ ...previous.cards, [drag.id]: moved }, drag.id, cols),
+        };
+      }
+      const maxWidth = Math.max(8, cols - card.x);
+      const resized = {
+        ...card,
+        w: Math.min(maxWidth, Math.max(8, drag.origW + dxCells)),
+        h: Math.min(60, Math.max(5, drag.origH + dyCells)),
+      };
+      return {
+        ...previous,
+        cards: resolveCollisions({ ...previous.cards, [drag.id]: resized }, drag.id, cols),
+      };
+    });
+  };
+
+  const onCardPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setActiveDragId(null);
+    if (drag.moved && concept && layoutRef.current) {
+      persistLayout(concept.id, layoutRef.current);
+    }
+  };
+
+  const onCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return;
+    if ((event.target as Element).closest('.board-card')) return;
+    const element = event.currentTarget;
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+    };
+    element.setPointerCapture(event.pointerId);
+    setPanning(true);
+  };
+
+  const onCanvasPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    event.currentTarget.scrollLeft = pan.left - (event.clientX - pan.startX);
+    event.currentTarget.scrollTop = pan.top - (event.clientY - pan.startY);
+  };
+
+  const endCanvasPan = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    panRef.current = null;
+    setPanning(false);
+  };
+
+  const rotateCard = (cardId: string): void => {
+    if (!concept) return;
+    setLayout((previous) => {
+      if (!previous) return previous;
+      const card = previous.cards[cardId];
+      if (!card) return previous;
+      const next: BoardLayout = {
+        ...previous,
+        cards: {
+          ...previous.cards,
+          [cardId]: { ...card, rot: (card.rot + 90) % 360 },
+        },
+      };
+      persistLayout(concept.id, next);
+      return next;
+    });
+  };
+
+  const toggleLeft = (value: boolean): void => {
+    setLeftOpen(value);
+    writeOpen(LEFT_KEY, value);
+  };
+
+  const toggleRight = (value: boolean): void => {
+    setRightOpen(value);
+    writeOpen(RIGHT_KEY, value);
+  };
 
   if (!ready || (query.loading && !concept)) {
     return (
-      <div className="wiki-view wiki-view--state">
-        <p className="wiki-muted">加载概念中…</p>
+      <div className="board-page board-page--state">
+        <p className="fg-state-text">加载中…</p>
       </div>
     );
   }
 
   if (!concept) {
     return (
-      <div className="wiki-view wiki-view--state">
-        <h1>未找到概念</h1>
-        <p className="wiki-muted">
-          概念 ID：<span className="mono">{conceptId}</span>
-        </p>
-        <p>
-          <a className="wiki-btn wiki-btn--primary" href="#/graph">
-            打开知识图谱
-          </a>
-        </p>
+      <div className="board-page board-page--state">
+        <div>
+          <h1>未找到概念</h1>
+          <p>
+            <a className="wiki-btn wiki-btn--primary" href="#/graph">
+              打开知识图谱
+            </a>
+          </p>
+        </div>
       </div>
     );
   }
 
-  const startEditing = (): void => {
-    setDraftSummary(concept.wiki.summary);
-    setDraftSections(concept.wiki.sections.map((section) => ({ ...section })));
-    setSaveError(null);
-    setStatusMessage(null);
-    setEditing(true);
-  };
+  const resources = concept.wiki.resources ?? [];
+  const localResources = resources.filter((resource) => resource.kind === 'local');
+  const linkResources = resources.filter((resource) => resource.kind !== 'local');
 
-  const saveExplanation = async (): Promise<void> => {
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const sections = draftSections
-        .map((section) => {
-          const next: WikiSection = {
-            heading: section.heading.trim() || '我的解释',
-            body: section.body.trim(),
-          };
-          if (section.blocks && section.blocks.length > 0) next.blocks = section.blocks;
-          return next;
-        })
-        .filter((section) => section.body.length > 0 || (section.blocks?.length ?? 0) > 0);
-      const nextConcept: Concept = {
-        ...concept,
-        wiki: {
-          ...concept.wiki,
-          summary: draftSummary.trim(),
-          sections,
-          revision: concept.wiki.revision + 1,
-          updatedAt: new Date().toISOString(),
-          updatedBy: 'user',
-        },
-      };
-      await store.putConcept(nextConcept);
-      setEditing(false);
-      setStatusMessage('已保存你的解释到 Wiki（updatedBy: user）。');
-    } catch (err: unknown) {
-      setSaveError(err instanceof Error ? err.message : '保存失败，请重试');
-    } finally {
-      setSaving(false);
+  let canvasHeight = 0;
+  if (layout) {
+    for (const item of Object.values(layout.cards)) {
+      canvasHeight = Math.max(canvasHeight, item.y + item.h);
     }
+  }
+
+  const renderCardContent = (card: BoardCardModel) => {
+    if (card.type === 'text') {
+      if (editingId === card.id) {
+        return (
+          <textarea
+            className="board-edit"
+            aria-label="编辑卡片内容"
+            value={draft}
+            autoFocus
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => void commitEdit(card)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                cancelEditRef.current = true;
+                setEditingId(null);
+              } else if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        );
+      }
+      return (
+        <div className="board-text" title="双击编辑">
+          {card.heading ? (
+            <h3 className="board-card__heading">
+              <InlineText text={card.heading} concepts={concepts} onOpenConcept={openConcept} />
+            </h3>
+          ) : null}
+          {card.body ? (
+            <p className="board-card__body">
+              <InlineText text={card.body} concepts={concepts} onOpenConcept={openConcept} />
+            </p>
+          ) : null}
+          {card.blocks && card.blocks.length > 0 ? (
+            <WikiBlocks blocks={card.blocks} concepts={concepts} onOpenConcept={openConcept} />
+          ) : null}
+        </div>
+      );
+    }
+
+    const block = card.block;
+    if (!block) return null;
+
+    const withChrome = (interactive: ReactNode): ReactNode => {
+      if (!card.heading && !card.body && !card.blocksBefore?.length && !card.blocksAfter?.length) {
+        return interactive;
+      }
+      return (
+        <div className="board-card__stack">
+          {card.heading ? (
+            <h3 className="board-card__heading">
+              <InlineText text={card.heading} concepts={concepts} onOpenConcept={openConcept} />
+            </h3>
+          ) : null}
+          {card.body ? (
+            <p className="board-card__body">
+              <InlineText text={card.body} concepts={concepts} onOpenConcept={openConcept} />
+            </p>
+          ) : null}
+          {card.blocksBefore && card.blocksBefore.length > 0 ? (
+            <WikiBlocks blocks={card.blocksBefore} concepts={concepts} onOpenConcept={openConcept} />
+          ) : null}
+          <div className="board-card__interactive">{interactive}</div>
+          {card.blocksAfter && card.blocksAfter.length > 0 ? (
+            <WikiBlocks blocks={card.blocksAfter} concepts={concepts} onOpenConcept={openConcept} />
+          ) : null}
+        </div>
+      );
+    };
+
+    if (card.type === 'dynamic' && block.kind === 'functionLab') {
+      return withChrome(<FunctionLab demo={block.demo} />);
+    }
+    if (card.type === 'youtube' && block.kind === 'youtube') {
+      return withChrome(
+        <YouTubeEmbed
+          videoId={block.videoId}
+          title={block.title}
+          channel={block.channel}
+          url={block.url}
+        />
+      );
+    }
+    if (card.type === 'code' && block.kind === 'notebook') {
+      const cells = [block, ...(card.extraBlocks ?? [])].filter(
+        (item): item is Extract<WikiBlock, { kind: 'notebook' }> => item.kind === 'notebook'
+      );
+      const content =
+        cells.length === 1 ? (
+          <NotebookCell
+            language={cells[0].language}
+            code={cells[0].code}
+            title={cells[0].title}
+            runnable={cells[0].runnable}
+          />
+        ) : (
+          <div className="board-card__code-stack">
+            {cells.map((cell, index) => (
+              <NotebookCell
+                key={`${card.id}-${index}`}
+                language={cell.language}
+                code={cell.code}
+                title={cell.title}
+                runnable={cell.runnable}
+              />
+            ))}
+          </div>
+        );
+      return withChrome(content);
+    }
+    if (card.type === 'image' && block.kind === 'image') {
+      return (
+        <div className="board-img-wrap">
+          <div className="board-img-frame">
+            <img className="board-img" src={block.src} alt={block.alt} draggable={false} />
+          </div>
+        </div>
+      );
+    }
+    return null;
   };
 
   return (
-    <article className="wiki-view wiki-view--notion">
+    <div className="board-page">
       <WikiPanelHost />
 
-      <div className="wiki-notion-layout">
-        <div className="wiki-notion-main">
-          <header className="wiki-hero">
-            <div className="wiki-hero__top">
-              <nav className="wiki-breadcrumb" aria-label="面包屑">
-                <a href="#/graph">知识图谱</a>
-                <span aria-hidden="true">/</span>
-                <span>{concept.group ? GROUP_LABEL[concept.group] : '概念'}</span>
-              </nav>
-              <div className="wiki-header__actions">
-                <button type="button" className="wiki-btn" onClick={() => openGraph()}>
-                  知识图谱
-                </button>
-                <button type="button" className="wiki-btn" onClick={() => setImportOpen(true)}>
-                  导入资料
-                </button>
-                {!editing ? (
-                  <button type="button" className="wiki-btn" onClick={startEditing}>
-                    编辑我的解释
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="wiki-btn wiki-btn--primary"
-                  aria-expanded={showRelations}
-                  onClick={() => setShowRelations((value) => !value)}
-                >
-                  {showRelations ? '收起关系' : '查看关系'}
-                </button>
-              </div>
-            </div>
+      <aside className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}`}>
+        <ConceptTree
+          concepts={concepts}
+          activeId={concept.id}
+          onOpenConcept={(nextId) => openConcept(nextId)}
+          onCollapse={() => toggleLeft(false)}
+        />
+      </aside>
+      {!leftOpen ? (
+        <button
+          type="button"
+          className="side-tab side-tab--left"
+          aria-label="展开概念栏"
+          onClick={() => toggleLeft(true)}
+        >
+          ›
+        </button>
+      ) : null}
 
-            <div className="wiki-hero__title">
-              <span className={`wiki-hero__icon wiki-hero__icon--${concept.group ?? 'foundation'}`}>
-                {concept.icon ?? concept.name.slice(0, 1)}
-              </span>
-              <div>
-                <p className="wiki-eyebrow">概念词条 · {concept.wiki.sections.length} 个分节</p>
-                <h1>{concept.name}</h1>
-              </div>
-            </div>
-
-            {concept.aliases.length > 0 ? (
-              <div className="wiki-aliases">
-                <span className="wiki-muted wiki-small">别名：</span>
-                {concept.aliases.map((alias) => (
-                  <span key={alias} className="wiki-chip">
-                    {alias}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            <p className="wiki-muted wiki-small">
-              修订 v{concept.wiki.revision} · 更新者：{UPDATED_BY_LABEL[concept.wiki.updatedBy]} ·{' '}
-              {formatTime(concept.wiki.updatedAt)}
-            </p>
-            {statusMessage ? (
-              <p className="wiki-success" role="status">
-                {statusMessage}
-              </p>
-            ) : null}
-          </header>
-
-          {editing ? (
-            <section className="wiki-card wiki-editor">
-              <h2>编辑我的解释</h2>
-              <label className="wiki-field">
-                <span>摘要</span>
-                <textarea
-                  className="wiki-textarea"
-                  rows={3}
-                  value={draftSummary}
-                  onChange={(event) => setDraftSummary(event.target.value)}
-                />
-              </label>
-              {draftSections.map((section, index) => (
-                <div key={index} className="wiki-editor__section">
-                  <input
-                    className="wiki-input"
-                    type="text"
-                    aria-label="段落标题"
-                    value={section.heading}
-                    onChange={(event) =>
-                      setDraftSections((previous) =>
-                        previous.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, heading: event.target.value } : item
-                        )
-                      )
-                    }
-                  />
-                  <textarea
-                    className="wiki-textarea"
-                    rows={4}
-                    aria-label="段落正文"
-                    value={section.body}
-                    onChange={(event) =>
-                      setDraftSections((previous) =>
-                        previous.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, body: event.target.value } : item
-                        )
-                      )
-                    }
-                  />
-                  {section.blocks && section.blocks.length > 0 ? (
-                    <p className="wiki-muted wiki-small">
-                      该分节包含 {section.blocks.length} 个富内容块（公式 / 代码 / 图表等），编辑正文不会覆盖它们。
-                    </p>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="wiki-link-btn"
-                    onClick={() =>
-                      setDraftSections((previous) =>
-                        previous.filter((_, itemIndex) => itemIndex !== index)
-                      )
-                    }
-                  >
-                    移除这一段
-                  </button>
-                </div>
-              ))}
-              <div className="wiki-editor__actions">
-                <button
-                  type="button"
-                  className="wiki-btn"
-                  onClick={() => {
-                    const hasMine = draftSections.some((section) => section.heading === '我的解释');
-                    setDraftSections((previous) => [
-                      ...previous,
-                      {
-                        heading: hasMine ? `我的解释 ${previous.length + 1}` : '我的解释',
-                        body: '',
-                      },
-                    ]);
-                  }}
-                >
-                  添加我的解释
-                </button>
-                <span className="wiki-spacer" />
-                <button
-                  type="button"
-                  className="wiki-btn"
-                  onClick={() => setEditing(false)}
-                  disabled={saving}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="wiki-btn wiki-btn--primary"
-                  onClick={() => void saveExplanation()}
-                  disabled={saving}
-                >
-                  {saving ? '保存中…' : '保存到 Wiki'}
-                </button>
-              </div>
-              {saveError ? (
-                <p className="wiki-error" role="alert">
-                  {saveError}
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-
-          <section className="wiki-doc-section wiki-summary-block" id="wiki-doc-summary">
-            <p className="wiki-summary">{concept.wiki.summary || '（暂无摘要）'}</p>
-          </section>
-
-          <div className="wiki-doc">
-            {concept.wiki.sections.map((section, index) => (
-              <section
-                key={`${section.heading}-${index}`}
-                id={`wiki-doc-${index}`}
-                className="wiki-doc-section"
-              >
-                <h3>{section.heading}</h3>
-                {section.body ? <p className="wiki-section-body">{section.body}</p> : null}
-                {section.blocks && section.blocks.length > 0 ? (
-                  <WikiBlocks
-                    blocks={section.blocks}
-                    concepts={concepts}
-                    onOpenConcept={(nextId) => openConcept(nextId)}
-                  />
-                ) : null}
-              </section>
-            ))}
+      <main className="board-main">
+        <header className="board-head">
+          <div className="board-head__title">
+            <span className={`board-icon board-icon--${concept.group ?? 'foundation'}`}>
+              {concept.icon ?? concept.name.slice(0, 1)}
+            </span>
+            <h1>{concept.name}</h1>
           </div>
+          <div className="board-head__tools">
+            {(['single', 'double', 'triple'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={layout?.mode === mode ? 'is-active' : undefined}
+                onClick={() => applyMode(mode)}
+              >
+                {mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏'}
+              </button>
+            ))}
+            <button type="button" onClick={() => applyMode(layout?.mode ?? 'single')}>
+              整理
+            </button>
+            <button type="button" onClick={() => openGraph()} aria-label="打开知识图谱" title="知识图谱">
+              ◎
+            </button>
+          </div>
+        </header>
 
-          {showRelations ? (
-            <section className="wiki-card wiki-relations-card">
-              <h2>关系视图</h2>
-              <p className="wiki-muted wiki-small">
-                当前概念与一跳邻居；点击节点继续探索，点击边或证据回到原文摘录。
-              </p>
-              <GraphPanel
-                conceptId={concept.id}
-                onOpenConcept={(nextId) => openConcept(nextId)}
-                onOpenEvidence={(evidenceId) => openEvidence(evidenceId, 'wiki')}
-              />
-            </section>
-          ) : null}
-
-          <section className="wiki-doc-section" id="wiki-doc-evidence">
-            <h2>来源证据（{conceptEvidence.length}）</h2>
-            {conceptEvidence.length === 0 ? (
-              <p className="wiki-muted">暂无来源证据。</p>
-            ) : (
-              <ul className="wiki-evidence-list">
-                {conceptEvidence.map((evidence) => {
-                  const info = sourceSegment.get(evidence.segmentId);
-                  return (
-                    <li key={evidence.id} className="wiki-evidence-item">
-                      <p className="wiki-muted wiki-small">
-                        {info
-                          ? `${info.source.title} · ${info.label}`
-                          : `来源片段 ${evidence.segmentId}`}
-                      </p>
-                      <blockquote className="wiki-quote">{evidence.quote}</blockquote>
+        <div
+          className={`board-canvas-wrap${panning ? ' is-panning' : ''}`}
+          ref={canvasRef}
+          onPointerDown={onCanvasPointerDown}
+          onPointerMove={onCanvasPointerMove}
+          onPointerUp={endCanvasPan}
+          onPointerCancel={endCanvasPan}
+        >
+          {layout ? (
+            <div className="board-canvas" style={{ height: PAD * 2 + canvasHeight * CELL }}>
+              {cards.map((card, cardIndex) => {
+                const position = layout.cards[card.id];
+                if (!position) return null;
+                const style = {
+                  left: PAD + position.x * CELL,
+                  top: PAD + position.y * CELL,
+                  width: position.w * CELL - 8,
+                  height: position.h * CELL - 8,
+                  '--card-index': cardIndex,
+                } as CSSProperties;
+                return (
+                  <div
+                    key={`${concept.id}:${card.id}`}
+                    className={`board-card board-card--${card.type}${
+                      activeDragId === card.id ? ' is-dragging' : ''
+                    }${editingId === card.id ? ' is-editing' : ''}`}
+                    style={style}
+                    data-card-id={card.id}
+                    onDoubleClick={(event) => {
+                      if (card.type !== 'text' || editingId === card.id) return;
+                      if ((event.target as Element).closest('button, a')) return;
+                      startEdit(card);
+                    }}
+                    onPointerDown={(event) => onCardPointerDown(event, card.id)}
+                    onPointerMove={onCardPointerMove}
+                    onPointerUp={onCardPointerUp}
+                    onPointerCancel={onCardPointerUp}
+                  >
+                    <div
+                      className="board-card__content"
+                      style={
+                        card.type === 'image' && position.rot
+                          ? position.rot % 180 === 90
+                            ? {
+                                width: position.h * CELL - 8,
+                                height: position.w * CELL - 8,
+                                position: 'absolute',
+                                left: '50%',
+                                top: '50%',
+                                transform: 'translate(-50%, -50%) rotate(90deg)',
+                              }
+                            : { transform: `rotate(${position.rot}deg)` }
+                          : undefined
+                      }
+                    >
+                      {renderCardContent(card)}
+                    </div>
+                    {card.type === 'image' ? (
                       <button
                         type="button"
-                        className="wiki-btn wiki-btn--small"
-                        onClick={() => openEvidence(evidence.id, 'wiki')}
+                        className="board-card__btn board-card__rotate"
+                        aria-label="旋转 90 度"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          rotateCard(card.id);
+                        }}
                       >
-                        查看原文
+                        ⟳
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <section className="wiki-doc-section" id="wiki-doc-used">
-            <h2>在哪用过</h2>
-            {usedInPages.length === 0 &&
-            conceptEvidence.length === 0 &&
-            usedInMentions.length === 0 ? (
-              <p className="wiki-muted">还没有研究页或资料引用这个概念。</p>
-            ) : (
-              <ul className="wiki-used-list">
-                {usedInPages.map((page) => (
-                  <li key={`page-${page.id}`} className="wiki-used-item">
-                    <span className="badge">研究页</span>
+                    ) : null}
                     <button
                       type="button"
-                      className="wiki-link-btn"
-                      onClick={() => openResearch(page.id)}
+                      className="board-card__resize"
+                      aria-label="调整卡片大小"
+                      data-nodrag
+                      onPointerDown={(event) => onResizePointerDown(event, card.id)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      </main>
+
+      <aside className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}`}>
+        <div className="concept-tree">
+          <div className="side-panel__head">
+            <span className="side-panel__title">引用与索引</span>
+            <button
+              type="button"
+              className="side-panel__icon"
+              onClick={() => toggleRight(false)}
+              aria-label="收起引用栏"
+            >
+              ›
+            </button>
+          </div>
+
+          <div className="rail-scroll">
+            <section className="rail-section">
+              <h3>文件</h3>
+              {localResources.length === 0 ? (
+                <p className="side-empty">暂无</p>
+              ) : (
+                <ul className="rail-list">
+                  {localResources.map((resource) => (
+                    <ResourceRow
+                      key={resource.id}
+                      resource={resource}
+                      onOpenEvidence={(evidenceId) => openEvidence(evidenceId, 'wiki')}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rail-section">
+              <h3>链接</h3>
+              {linkResources.length === 0 ? (
+                <p className="side-empty">暂无</p>
+              ) : (
+                <ul className="rail-list">
+                  {linkResources.map((resource) => (
+                    <ResourceRow
+                      key={resource.id}
+                      resource={resource}
+                      onOpenEvidence={(evidenceId) => openEvidence(evidenceId, 'wiki')}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rail-section">
+              <h3>引用 {conceptEvidence.length}</h3>
+              {conceptEvidence.length === 0 ? (
+                <p className="side-empty">暂无</p>
+              ) : (
+                <ul className="rail-list">
+                  {conceptEvidence.map((evidence) => {
+                    const info = sourceSegment.get(evidence.segmentId);
+                    return (
+                      <li key={evidence.id}>
+                        <button
+                          type="button"
+                          className="rail-quote"
+                          onClick={() => openEvidence(evidence.id, 'wiki')}
+                        >
+                          <span className="rail-quote__text">{evidence.quote}</span>
+                          <span className="rail-row__meta">
+                            {info ? `${info.source.title} · ${info.label}` : evidence.segmentId}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section className="rail-section">
+              <h3>索引</h3>
+              {neighbors.length > 0 ? (
+                <div className="rail-chips">
+                  {neighbors.map(({ concept: neighbor, label }) => (
+                    <button
+                      key={neighbor.id}
+                      type="button"
+                      className="rail-chip"
+                      title={label}
+                      onClick={() => openConcept(neighbor.id)}
                     >
-                      {page.title}
+                      {neighbor.name}
                     </button>
-                  </li>
-                ))}
-                {conceptEvidence.map((evidence) => {
-                  const info = sourceSegment.get(evidence.segmentId);
-                  return (
-                    <li key={`evidence-${evidence.id}`} className="wiki-used-item">
-                      <span className="badge">证据</span>
-                      <button
-                        type="button"
-                        className="wiki-link-btn"
-                        onClick={() => openEvidence(evidence.id, 'wiki')}
-                      >
-                        {info ? `${info.source.title} · ${info.label}` : evidence.id}
-                      </button>
-                      <span className="wiki-muted wiki-small">
-                        「{evidence.quote.slice(0, 36)}
-                        {evidence.quote.length > 36 ? '…' : ''}」
-                      </span>
-                    </li>
-                  );
-                })}
-                {usedInMentions
-                  .filter(
-                    ({ segment }) =>
-                      !conceptEvidence.some((evidence) => evidence.segmentId === segment.id)
-                  )
-                  .slice(0, 6)
-                  .map(({ source, segment, count }) => (
-                    <li key={`mention-${segment.id}`} className="wiki-used-item">
-                      <span className="badge">资料提及 ×{count}</span>
-                      <button
-                        type="button"
-                        className="wiki-link-btn"
-                        onClick={() => openSources()}
-                      >
-                        {source.title} · {segment.label}
+                  ))}
+                </div>
+              ) : null}
+              {usedInPages.length > 0 ? (
+                <ul className="rail-list">
+                  {usedInPages.map((page) => (
+                    <li key={page.id}>
+                      <button type="button" className="rail-row" onClick={() => openResearch(page.id)}>
+                        <span className="rail-row__title">{page.title}</span>
+                        <span className="rail-row__meta">研究页</span>
                       </button>
                     </li>
                   ))}
-              </ul>
-            )}
-          </section>
+                </ul>
+              ) : null}
+              {usedInMentions > 0 ? (
+                <button type="button" className="rail-more" onClick={() => openSources()}>
+                  资料提及 {usedInMentions} 处
+                </button>
+              ) : null}
+              {neighbors.length === 0 && usedInPages.length === 0 && usedInMentions === 0 ? (
+                <p className="side-empty">暂无</p>
+              ) : null}
+            </section>
+          </div>
         </div>
-
-        <ConceptRail
-          concept={concept}
-          concepts={concepts}
-          relations={relations}
-          evidences={conceptEvidence}
-          onOpenConcept={(nextId) => openConcept(nextId)}
-          onOpenEvidence={(evidenceId) => openEvidence(evidenceId, 'wiki')}
-          onOpenSources={() => openSources()}
-        />
-      </div>
-
-      {importOpen ? (
-        <ImportDialog
-          store={store}
-          onClose={() => setImportOpen(false)}
-          onSaved={(source) => {
-            setImportOpen(false);
-            setPreviewSource(source);
-          }}
-        />
+      </aside>
+      {!rightOpen ? (
+        <button
+          type="button"
+          className="side-tab side-tab--right"
+          aria-label="展开引用栏"
+          onClick={() => toggleRight(true)}
+        >
+          ‹
+        </button>
       ) : null}
-
-      {previewSource ? (
-        <ImportPreview
-          store={store}
-          source={previewSource}
-          onClose={() => setPreviewSource(undefined)}
-          onOpenChangePreview={(changeSet) => {
-            setPreviewSource(undefined);
-            openChangePreview(changeSet.id);
-          }}
-        />
-      ) : null}
-    </article>
+    </div>
   );
 }
 
 export function WikiView(props: WikiViewProps) {
   return (
     <WikiStoreBoundary store={props.store} ready={props.ready}>
-      <WikiViewInner {...props} />
+      <WikiBoardInner {...props} />
     </WikiStoreBoundary>
   );
 }
