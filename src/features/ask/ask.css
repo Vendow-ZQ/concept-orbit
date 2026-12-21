@@ -80,6 +80,8 @@
   align-items: center;
   gap: 6px;
   height: 24px;
+  max-width: 128px;
+  overflow: hidden;
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
