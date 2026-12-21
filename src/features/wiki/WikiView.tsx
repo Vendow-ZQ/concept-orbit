@@ -31,6 +31,7 @@ import { NotebookCell } from './rich/NotebookCell';
 import { WikiBlocks } from './rich/WikiBlocks';
 import { YouTubeEmbed } from './rich/YouTubeEmbed';
 import { WikiStoreBoundary, WikiStoreProvider, useWikiStore } from './storeBridge';
+import { useSidePanels } from './useSidePanels';
 import { useStoreQuery } from './useStoreQuery';
 
 export interface WikiViewProps {
@@ -570,6 +571,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
 
   const [leftOpen, setLeftOpen] = useState(() => readOpen(LEFT_KEY, true));
   const [rightOpen, setRightOpen] = useState(() => readOpen(RIGHT_KEY, true));
+  const panels = useSidePanels('board');
   const [cols, setCols] = useState(0);
   const [layout, setLayout] = useState<BoardLayout | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1287,15 +1289,29 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
   };
 
   return (
-    <div className="board-page">
+    <div
+      className={`board-page${leftOpen ? '' : ' board-page--left-closed'}${
+        rightOpen ? '' : ' board-page--right-closed'
+      }`}
+    >
       <WikiPanelHost />
 
-      <aside className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}`}>
+      <aside
+        className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}${
+          panels.left.dragging ? ' side-panel--resizing' : ''
+        }`}
+        style={leftOpen ? { width: panels.left.width, flexBasis: panels.left.width } : undefined}
+      >
         <ConceptTree
           concepts={concepts}
           activeId={concept.id}
           onOpenConcept={(nextId) => openConcept(nextId)}
           onCollapse={() => toggleLeft(false)}
+        />
+        <div
+          className="side-panel__resize"
+          aria-label="调整概念栏宽度"
+          {...panels.left.resizerProps}
         />
       </aside>
       {!leftOpen ? (
@@ -1318,31 +1334,33 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
             <h1>{concept.name}</h1>
           </div>
           <div className="board-head__tools">
-            {(['single', 'double', 'triple'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className={layout?.mode === mode ? 'is-active' : undefined}
-                onClick={() => applyMode(mode)}
-              >
-                {mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏'}
-              </button>
-            ))}
+            <div className="board-tool-group" role="group" aria-label="卡片栏数">
+              {(['single', 'double', 'triple'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={layout?.mode === mode ? 'is-active' : undefined}
+                  onClick={() => applyMode(mode)}
+                >
+                  {mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏'}
+                </button>
+              ))}
+            </div>
+            <span className="board-tools__divider" aria-hidden="true" />
             <button type="button" onClick={() => applyMode(layout?.mode ?? 'double')}>
               整理
             </button>
+            <span className="board-tools__divider" aria-hidden="true" />
             <button
               type="button"
               onClick={() => {
                 window.location.hash = '#/ask';
               }}
-              aria-label="打开知识问答"
-              title="知识问答"
             >
-              ✦
+              问答
             </button>
-            <button type="button" onClick={() => openGraph()} aria-label="打开知识图谱" title="知识图谱">
-              ◎
+            <button type="button" onClick={() => openGraph()}>
+              图谱
             </button>
           </div>
         </header>
@@ -1447,7 +1465,12 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
         </div>
       </main>
 
-      <aside className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}`}>
+      <aside
+        className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}${
+          panels.right.dragging ? ' side-panel--resizing' : ''
+        }`}
+        style={rightOpen ? { width: panels.right.width, flexBasis: panels.right.width } : undefined}
+      >
         <div className="concept-tree">
           <div className="side-panel__head">
             <span className="side-panel__title">引用与索引</span>
@@ -1563,6 +1586,11 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
             </section>
           </div>
         </div>
+        <div
+          className="side-panel__resize"
+          aria-label="调整引用栏宽度"
+          {...panels.right.resizerProps}
+        />
       </aside>
       {!rightOpen ? (
         <button

@@ -27,6 +27,7 @@
 /* ---------- 可收起侧栏 ---------- */
 
 .side-panel {
+  position: relative;
   flex: 0 0 232px;
   width: 232px;
   min-width: 0;
@@ -44,6 +45,10 @@
     border-color 0.24s ease;
 }
 
+.side-panel--resizing {
+  transition: none;
+}
+
 .side-panel--right {
   flex-basis: 264px;
   width: 264px;
@@ -57,6 +62,46 @@
   opacity: 0;
   border-color: transparent;
   pointer-events: none;
+}
+
+.side-panel__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 8;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.side-panel--left .side-panel__resize {
+  right: 0;
+}
+
+.side-panel--right .side-panel__resize {
+  left: 0;
+}
+
+.side-panel__resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.18s ease;
+}
+
+.side-panel__resize:hover::after,
+.side-panel__resize:focus-visible::after,
+.side-panel--resizing .side-panel__resize::after {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.side-panel__resize:focus-visible {
+  outline: none;
 }
 
 .side-tab {
@@ -141,8 +186,9 @@
 /* ---------- 概念树 ---------- */
 
 .concept-tree {
-  flex: 0 0 auto;
-  width: 232px;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -150,7 +196,7 @@
 }
 
 .side-panel--right > .concept-tree {
-  width: 264px;
+  width: 100%;
 }
 
 .side-panel__head {
@@ -583,6 +629,15 @@
   padding: 14px 20px 10px;
 }
 
+/* 侧栏收起后给边缘展开标签留出位置，避免与标题栏元素重叠 */
+.board-page--left-closed .board-head {
+  padding-left: 48px;
+}
+
+.board-page--right-closed .board-head {
+  padding-right: 48px;
+}
+
 .board-head__title {
   display: flex;
   align-items: center;
@@ -618,7 +673,16 @@
 .board-head__tools {
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+
+.board-tool-group {
+  display: flex;
+  align-items: center;
   gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(30, 35, 40, 0.045);
 }
 
 .board-head__tools button {
@@ -627,31 +691,42 @@
   background: transparent;
   color: var(--ink-muted);
   font-size: 12.5px;
-  padding: 5px 9px;
+  font-weight: 500;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 7px;
   cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .board-head__tools button:hover {
-  background: rgba(30, 35, 40, 0.055);
+  background: rgba(30, 35, 40, 0.06);
   color: var(--ink);
 }
 
-.board-head__tools button {
-  transition:
-    background-color 0.18s ease,
-    color 0.18s ease,
-    transform 0.18s ease;
+.board-tool-group button {
+  height: 26px;
 }
 
-.board-head__tools button:hover {
-  transform: translateY(-1px);
+.board-tool-group button:hover {
+  background: rgba(30, 35, 40, 0.05);
 }
 
-.board-head__tools button.is-active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+.board-tool-group button.is-active {
+  background: var(--surface);
   color: var(--accent-strong);
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(30, 35, 40, 0.1);
+}
+
+.board-tools__divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border);
 }
 
 .board-canvas-wrap {
@@ -1316,27 +1391,9 @@
 }
 
 @media (max-width: 900px) {
-  .side-panel {
-    flex-basis: 200px;
-    width: 200px;
-  }
-
-  .side-panel--right {
-    flex-basis: 220px;
-    width: 220px;
-  }
-
   .side-panel--closed {
     flex-basis: 0;
     width: 0;
-  }
-
-  .concept-tree {
-    width: 200px;
-  }
-
-  .side-panel--right > .concept-tree {
-    width: 220px;
   }
 }
 

@@ -1,5 +1,5 @@
 // 可拖拽边栏宽度：指针拖拽 + 键盘方向键微调，宽度写入 localStorage 以便跨刷新保留。
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -9,7 +9,7 @@ export interface ResizableWidthOptions {
   storageKey: string;
   defaultWidth: number;
   min: number;
-  max: number;
+  max: number | (() => number);
   /** 拖拽手柄位于边栏哪一侧：右侧边栏拖左边缘，左侧边栏拖右边缘 */
   edge: 'left' | 'right';
 }
@@ -29,7 +29,12 @@ export interface ResizerProps {
 }
 
 function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
+  return Math.min(Math.max(min, max), Math.max(min, value));
+}
+
+function resolveMax(max: number | (() => number)): number {
+  const value = typeof max === 'function' ? max() : max;
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 }
 
 function readStoredWidth(storageKey: string, defaultWidth: number, min: number, max: number): number {
@@ -48,19 +53,36 @@ export function useResizableWidth({
   min,
   max,
   edge,
-}: ResizableWidthOptions): { width: number; resizerProps: ResizerProps } {
-  const [width, setWidth] = useState(() => readStoredWidth(storageKey, defaultWidth, min, max));
+}: ResizableWidthOptions): { width: number; dragging: boolean; resizerProps: ResizerProps } {
+  const maxRef = useRef(max);
+  maxRef.current = max;
+  const resolve = useCallback((): number => Math.max(min, resolveMax(maxRef.current)), [min]);
+  const [width, setWidth] = useState(() => readStoredWidth(storageKey, defaultWidth, min, resolve()));
+  const [dragging, setDragging] = useState(false);
   const widthRef = useRef(width);
   const dragRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
 
+  // 视口变化时把宽度收回到上限以内（例如屏幕 1/3 变小）
+  useEffect(() => {
+    const onResize = (): void => {
+      setWidth((previous) => {
+        const next = clamp(previous, min, resolve());
+        widthRef.current = next;
+        return next;
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [min, resolve]);
+
   const apply = useCallback(
     (value: number): number => {
-      const next = clamp(Math.round(value), min, max);
+      const next = clamp(Math.round(value), min, resolve());
       widthRef.current = next;
       setWidth(next);
       return next;
     },
-    [min, max]
+    [min, resolve]
   );
 
   const persist = useCallback(
@@ -81,6 +103,7 @@ export function useResizableWidth({
       startX: event.clientX,
       startWidth: widthRef.current,
     };
+    setDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -95,6 +118,7 @@ export function useResizableWidth({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    setDragging(false);
     persist(widthRef.current);
   };
 
@@ -109,12 +133,13 @@ export function useResizableWidth({
 
   return {
     width,
+    dragging,
     resizerProps: {
       role: 'separator',
       'aria-orientation': 'vertical',
       'aria-valuenow': width,
       'aria-valuemin': min,
-      'aria-valuemax': max,
+      'aria-valuemax': resolve(),
       tabIndex: 0,
       onPointerDown,
       onPointerMove,

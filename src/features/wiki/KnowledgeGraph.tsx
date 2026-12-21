@@ -7,6 +7,7 @@ import { ConceptTree } from './ConceptTree';
 import { WikiStoreBoundary, useWikiStore } from './storeBridge';
 import { useStoreQuery } from './useStoreQuery';
 import { useForceGraph, type ForceSettings } from './useForceGraph';
+import { useSidePanels } from './useSidePanels';
 
 export interface KnowledgeGraphViewProps {
   store?: Store;
@@ -72,6 +73,7 @@ function KnowledgeGraphInner() {
   const { concepts, relations } = query.data;
   const [leftOpen, setLeftOpen] = useState(() => readOpen(LEFT_KEY, true));
   const [rightOpen, setRightOpen] = useState(() => readOpen(RIGHT_KEY, true));
+  const panels = useSidePanels('graph');
   const [search, setSearch] = useState('');
   const [kinds, setKinds] = useState<Record<RelationKind, boolean>>({
     prereq: true,
@@ -443,11 +445,21 @@ function KnowledgeGraphInner() {
 
   return (
     <div className="fg-page">
-      <aside className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}`}>
+      <aside
+        className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}${
+          panels.left.dragging ? ' side-panel--resizing' : ''
+        }`}
+        style={leftOpen ? { width: panels.left.width, flexBasis: panels.left.width } : undefined}
+      >
         <ConceptTree
           concepts={concepts}
           onOpenConcept={(conceptId) => openConcept(conceptId)}
           onCollapse={() => toggleLeft(false)}
+        />
+        <div
+          className="side-panel__resize"
+          aria-label="调整概念栏宽度"
+          {...panels.left.resizerProps}
         />
       </aside>
       {!leftOpen ? (
@@ -555,7 +567,12 @@ function KnowledgeGraphInner() {
         </svg>
       </div>
 
-      <aside className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}`}>
+      <aside
+        className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}${
+          panels.right.dragging ? ' side-panel--resizing' : ''
+        }`}
+        style={rightOpen ? { width: panels.right.width, flexBasis: panels.right.width } : undefined}
+      >
         <div className="concept-tree">
           <div className="side-panel__head">
             <span className="side-panel__title">图谱</span>
@@ -707,6 +724,11 @@ function KnowledgeGraphInner() {
             </button>
           </div>
         </div>
+        <div
+          className="side-panel__resize"
+          aria-label="调整图谱设置宽度"
+          {...panels.right.resizerProps}
+        />
       </aside>
       {!rightOpen ? (
         <button
