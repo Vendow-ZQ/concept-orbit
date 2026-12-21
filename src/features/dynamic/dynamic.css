@@ -1,0 +1,446 @@
+/* 知引 Concept Orbit · 动态 UI 块样式（仅使用 styles/tokens.css 中的变量） */
+
+.dyn-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.dyn-block {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dyn-block--paragraph {
+  padding: var(--space-3) var(--space-4);
+}
+
+.dyn-block--note {
+  background: var(--bg);
+  border-style: dashed;
+}
+
+.dyn-block--conceptEmbed {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.dyn-block--compare {
+  background: var(--surface);
+}
+
+/* 实验块在正文中原位宽展 */
+.dyn-block--experiment {
+  margin-inline: calc(var(--space-4) * -1);
+  padding: var(--space-5);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  box-shadow: 0 1px 0 var(--border);
+}
+
+@media (max-width: 899px) {
+  .dyn-block--experiment {
+    margin-inline: 0;
+    padding: var(--space-4);
+  }
+}
+
+.dyn-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.dyn-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.dyn-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.dyn-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.dyn-mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.dyn-actions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dyn-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.dyn-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.dyn-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.dyn-btn--primary:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--surface);
+}
+
+.dyn-textarea {
+  width: 100%;
+  display: block;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.dyn-textarea:hover {
+  border-color: var(--border);
+}
+
+.dyn-textarea:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.dyn-textarea--compact {
+  border-color: var(--border);
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.dyn-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.dyn-citations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.dyn-citation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dyn-citation:hover {
+  border-color: var(--accent);
+  text-decoration: underline;
+}
+
+.dyn-missing-source {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+/* ---------- 对照块 ---------- */
+
+.dyn-compare__scroll {
+  overflow-x: auto;
+}
+
+.dyn-compare__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.dyn-compare__table th,
+.dyn-compare__table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.dyn-compare__table thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  border-bottom-color: var(--border);
+}
+
+.dyn-compare__table tbody th {
+  width: 20%;
+  min-width: 72px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.dyn-compare__row td {
+  color: var(--ink);
+}
+
+.dyn-compare__evidence-row td {
+  padding-top: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dyn-compare__evidence-row .dyn-citations {
+  margin-top: 0;
+}
+
+.dyn-compare__footer {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* ---------- 温度实验 ---------- */
+
+.dyn-experiment {
+  display: flex;
+  flex-direction: column;
+}
+
+.dyn-exp__grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.9fr) minmax(280px, 1.3fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .dyn-exp__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dyn-exp__control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dyn-exp__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.dyn-exp__temp-value {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--accent-strong);
+  line-height: 1.2;
+}
+
+.dyn-exp__range {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.dyn-exp__ticks {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.dyn-exp__formula {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dyn-exp__bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dyn-exp__row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 56px;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: 13px;
+}
+
+.dyn-exp__token {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-mono);
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.dyn-exp__logit {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.dyn-exp__bar-track {
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.dyn-exp__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 120ms ease;
+}
+
+.dyn-exp__prob {
+  font-family: var(--font-mono);
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dyn-exp__observation {
+  margin-top: var(--space-4);
+}
+
+.dyn-exp__sources {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dyn-exp__sources .dyn-citations {
+  margin-top: 0;
+}
+
+/* ---------- 概念嵌入 / 练习 ---------- */
+
+.dyn-concept {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dyn-concept__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dyn-concept__open {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent-strong);
+  font-size: 13px;
+}
+
+.dyn-concept__open:hover {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.dyn-exercise {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dyn-exercise__question {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dyn-exercise__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.dyn-exercise__feedback {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.dyn-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
