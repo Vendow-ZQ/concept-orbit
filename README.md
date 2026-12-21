@@ -40,7 +40,7 @@ npm run preview      # 预览 dist/
 
 ## 公开体验链接
 
-- **公开体验链接**：待填（Phase 0 部署冒烟后补充；优先 TRAE 插件市场一键部署 `dist/`，备选 GitHub Pages）
+- **公开体验链接**：<https://37r1jya5w3shqtlndr2.traesite.cn>（Phase 0 空壳，TRAE 插件市场一键部署，所有人可见）
 - 仓库：<https://github.com/Vendow-ZQ/concept-orbit>
 
 ## 目录说明
