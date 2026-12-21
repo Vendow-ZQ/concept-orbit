@@ -11,6 +11,7 @@ import type {
   Source,
 } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
+import { AskExamples } from './AskExamples';
 import { ConceptReferencePanel } from '../wiki/ConceptReferencePanel';
 import { ConceptTree } from '../wiki/ConceptTree';
 import { Latex } from '../wiki/rich/Latex';
@@ -40,8 +41,6 @@ import {
 import '../wiki/wiki.css';
 import '../wiki/board.css';
 import './ask.css';
-
-const EXAMPLES = ['什么是 SGLang？', '什么是 KV Cache？', '什么是 Attention？'];
 
 const LEFT_KEY = 'concept-orbit:ask-left';
 const RIGHT_KEY = 'concept-orbit:ask-right';
@@ -761,13 +760,7 @@ function AskViewInner() {
 
       <div className="ask-dock">
         <div className="ask-dock__inner">
-          <div className="ask-examples">
-            {EXAMPLES.map((example) => (
-              <button key={example} type="button" onClick={() => handleKeyExample(example)}>
-                {example}
-              </button>
-            ))}
-          </div>
+          <AskExamples onPick={handleKeyExample} />
           <form className="ask-form" onSubmit={handleSubmit}>
             <span className="ask-form__glyph" aria-hidden="true">
               ✦

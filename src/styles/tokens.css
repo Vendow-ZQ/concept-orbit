@@ -21,6 +21,8 @@
   --kg-architecture: #7c3aed;
   --kg-generation: #b42318;
   --kg-training: #2563eb;
+  --kg-numerics: #be185d;
+  --kg-hardware: #475569;
 
   /* 派生令牌（仅用变量组合，不引入新色值） */
   --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));

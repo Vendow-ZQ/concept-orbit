@@ -270,6 +270,8 @@ button {
 .left-nav__concept-icon--architecture { background: var(--kg-architecture); }
 .left-nav__concept-icon--generation { background: var(--kg-generation); }
 .left-nav__concept-icon--training { background: var(--kg-training); }
+.left-nav__concept-icon--numerics { background: var(--kg-numerics); }
+.left-nav__concept-icon--hardware { background: var(--kg-hardware); }
 
 .left-nav__search {
   display: block;

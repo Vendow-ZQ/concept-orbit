@@ -12,7 +12,7 @@ const CARD_SCHEMA = `只输出一个 JSON 对象，不要输出 Markdown 代码�
   "topic": "概念名",
   "name": "规范名称",
   "aliases": ["别名1", "别名2"],
-  "group": "foundation | attention | architecture | generation | training 之一",
+  "group": "foundation | attention | architecture | generation | training | numerics | hardware 之一",
   "icon": "1-2 个字符",
   "definition": "一句话定义，80-160 字",
   "cards": [卡片数组]

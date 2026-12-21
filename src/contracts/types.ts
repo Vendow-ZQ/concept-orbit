@@ -41,7 +41,14 @@ export interface ConceptResource {
   evidenceId?: Id; // 本地文件：点击打开对应旁证
 }
 
-export type ConceptGroup = 'foundation' | 'attention' | 'architecture' | 'generation' | 'training';
+export type ConceptGroup =
+  | 'foundation'
+  | 'attention'
+  | 'architecture'
+  | 'generation'
+  | 'training'
+  | 'numerics'
+  | 'hardware';
 
 // 富内容块：供概念 Wiki 的 Notion 风格页面与 Intelligent UI 渲染
 export type WikiBlock =

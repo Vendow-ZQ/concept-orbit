@@ -304,6 +304,8 @@ function buildSystemCard(name: string, group: ConceptGroup): AskCard {
     architecture: '模型基础',
     generation: '生成与解码',
     training: '训练目标',
+    numerics: '模型基础',
+    hardware: '模型基础',
   };
   const targetLabel = groupBranch[group];
   const branch = branches.find((item) => item.label === targetLabel);
@@ -880,7 +882,15 @@ export function buildAnswer(
   return buildGenericAnswer(topic, concepts);
 }
 
-const VALID_GROUPS: ConceptGroup[] = ['foundation', 'attention', 'architecture', 'generation', 'training'];
+const VALID_GROUPS: ConceptGroup[] = [
+  'foundation',
+  'attention',
+  'architecture',
+  'generation',
+  'training',
+  'numerics',
+  'hardware',
+];
 
 const CARD_ORDER: Record<AskCard['kind'], number> = {
   definition: 0,

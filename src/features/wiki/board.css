@@ -406,6 +406,8 @@
 .tree-dot--architecture { background: var(--kg-architecture); }
 .tree-dot--generation { background: var(--kg-generation); }
 .tree-dot--training { background: var(--kg-training); }
+.tree-dot--numerics { background: var(--kg-numerics); }
+.tree-dot--hardware { background: var(--kg-hardware); }
 
 .concept-tree__nav {
   flex: 0 0 auto;

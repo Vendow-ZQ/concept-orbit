@@ -984,6 +984,8 @@
 .wiki-hero__icon--architecture { background: var(--kg-architecture); }
 .wiki-hero__icon--generation { background: var(--kg-generation); }
 .wiki-hero__icon--training { background: var(--kg-training); }
+.wiki-hero__icon--numerics { background: var(--kg-numerics); }
+.wiki-hero__icon--hardware { background: var(--kg-hardware); }
 
 .wiki-summary-block {
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));

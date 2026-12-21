@@ -8,6 +8,8 @@ const GROUP_ORDER: ConceptGroup[] = [
   'architecture',
   'generation',
   'training',
+  'numerics',
+  'hardware',
 ];
 
 const GROUP_LABEL: Record<ConceptGroup, string> = {
@@ -15,7 +17,9 @@ const GROUP_LABEL: Record<ConceptGroup, string> = {
   attention: '注意力机制',
   architecture: 'Transformer 架构',
   generation: '生成与解码',
-  training: '训练目标',
+  training: '训练与对齐',
+  numerics: '数值与精度',
+  hardware: '硬件与系统',
 };
 
 export interface ConceptTreeProps {

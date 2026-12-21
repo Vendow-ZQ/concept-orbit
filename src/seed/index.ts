@@ -2,14 +2,17 @@ import type { SeedBundle } from '../contracts';
 import { cs336Evidences, cs336Source } from './cs336';
 import { cs329zEvidences, cs329zSource } from './cs329z';
 import { seedConcepts } from './concepts';
+import { extraConcepts } from './extraConcepts';
+import { extraRelations } from './extraRelations';
+import { notesEvidences, notesSource } from './notes';
 import { seedRelations } from './relations';
 import { seedPages } from './pages';
 
 export const seedBundle: SeedBundle = {
-  sources: [cs336Source, cs329zSource],
-  evidences: [...cs336Evidences, ...cs329zEvidences],
-  concepts: seedConcepts,
-  relations: seedRelations,
+  sources: [cs336Source, cs329zSource, notesSource],
+  evidences: [...cs336Evidences, ...cs329zEvidences, ...notesEvidences],
+  concepts: [...seedConcepts, ...extraConcepts],
+  relations: [...seedRelations, ...extraRelations],
   pages: seedPages,
   session: {
     activePageId: 'softmax-where-used',
