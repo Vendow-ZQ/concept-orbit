@@ -670,6 +670,17 @@
   box-shadow: 0 2px 4px rgba(30, 35, 40, 0.05), 0 10px 24px rgba(30, 35, 40, 0.08);
 }
 
+.board-card.is-settling:not(.is-dragging) {
+  transition:
+    left 0.62s cubic-bezier(0.34, 1.56, 0.64, 1),
+    top 0.62s cubic-bezier(0.34, 1.56, 0.64, 1),
+    width 0.52s cubic-bezier(0.34, 1.56, 0.64, 1),
+    height 0.52s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+  transition-delay: calc(var(--card-index, 0) * 14ms);
+}
+
 .board-card.is-dragging {
   cursor: grabbing;
   box-shadow: 0 8px 28px rgba(30, 35, 40, 0.16);
@@ -680,6 +691,7 @@
     width 0.12s cubic-bezier(0.22, 0.8, 0.24, 1),
     height 0.12s cubic-bezier(0.22, 0.8, 0.24, 1),
     box-shadow 0.2s ease;
+  transition-delay: 0ms;
 }
 
 .board-card.is-editing {
@@ -690,7 +702,7 @@
 .board-card__content {
   width: 100%;
   height: 100%;
-  overflow: auto;
+  overflow: hidden;
   padding: 18px 20px;
   cursor: inherit;
 }
@@ -961,11 +973,19 @@
 /* 动态 UI 卡片 */
 .board-card--dynamic .board-card__content {
   padding: 12px 14px;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .board-card .wiki-lab-figure {
   margin: 0;
+}
+
+.board-card .wiki-formula,
+.board-card .wiki-formula__body,
+.board-card .wiki-table-wrap,
+.board-card .wiki-latex .katex-display,
+.board-card .lab-formula {
+  overflow: visible;
 }
 
 .board-card .lab-card {
@@ -1036,12 +1056,22 @@
 }
 
 .board-card .wiki-notebook__code {
-  max-height: 220px;
-  overflow: auto;
+  max-height: none;
+  overflow: hidden;
+}
+
+.board-card .wiki-notebook__code code {
+  min-width: 0;
+}
+
+.board-card .wiki-notebook__line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .board-card .wiki-notebook__output {
   flex: 1 1 auto;
+  overflow: hidden;
 }
 
 /* ---------- 右侧引用栏 ---------- */

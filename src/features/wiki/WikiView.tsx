@@ -119,7 +119,7 @@ function writeOpen(key: string, value: boolean): void {
 }
 
 function storageKey(conceptId: Id): string {
-  return `concept-orbit:board:${conceptId}`;
+  return `concept-orbit:board:v2:${conceptId}`;
 }
 
 function readStoredLayout(conceptId: Id): BoardLayout | null {
@@ -218,31 +218,45 @@ function buildCards(concept: Concept): BoardCardModel[] {
 
 function estimateHeight(card: BoardCardModel, widthUnits: number): number {
   if (card.type === 'image') return 12;
-  const charsPerLine = Math.max(20, Math.floor((widthUnits * CELL - 32) / 14));
+  const widthPx = widthUnits * CELL;
+  const charsPerLine = Math.max(20, Math.floor((widthPx - 48) / 14));
   let lines = 0;
-  if (card.heading) lines += 1;
+  if (card.heading) lines += 2;
   if (card.body) lines += Math.ceil(card.body.length / charsPerLine) + 1;
   const textBlocks = [...(card.blocks ?? []), ...(card.blocksBefore ?? []), ...(card.blocksAfter ?? [])];
   for (const block of textBlocks) {
-    if (block.kind === 'formula') lines += 3;
-    else if (block.kind === 'table') lines += 3 + block.rows.length;
-    else if (block.kind === 'list') lines += block.items.length + 1;
-    else if (block.kind === 'callout') lines += 3;
-    else if (block.kind === 'quote') lines += 2;
-    else if (block.kind === 'conceptLinks') lines += 2;
-    else lines += 2;
+    if (block.kind === 'formula') lines += 4;
+    else if (block.kind === 'table') lines += 4 + block.rows.length * 2;
+    else if (block.kind === 'list') lines += block.items.length + 2;
+    else if (block.kind === 'callout') lines += 4;
+    else if (block.kind === 'quote') lines += 3;
+    else if (block.kind === 'conceptLinks') lines += 3;
+    else lines += 3;
   }
+  if (card.type === 'text') return Math.max(5, Math.min(60, lines + 3));
   const extraCount = card.extraBlocks?.length ?? 0;
-  const base =
-    card.type === 'dynamic'
-      ? 19 + extraCount * 19
-      : card.type === 'youtube'
-        ? 13 + extraCount * 13
-        : card.type === 'code'
-          ? 15 + extraCount * 15
-          : 0;
-  if (card.type === 'text') return Math.max(5, Math.min(42, lines + 2));
-  return Math.min(60, base + lines);
+  if (card.type === 'youtube') {
+    const videoCells = Math.ceil(((widthPx - 24) * 9) / 16 / CELL) + 2;
+    return Math.min(90, videoCells * (1 + extraCount) + lines + 1);
+  }
+  if (card.type === 'code') {
+    const codeCharsPerLine = Math.max(24, Math.floor((widthPx - 64) / 8));
+    const cells = [card.block, ...(card.extraBlocks ?? [])].filter(
+      (item): item is Extract<WikiBlock, { kind: 'notebook' }> =>
+        Boolean(item && item.kind === 'notebook')
+    );
+    let total = 0;
+    for (const cell of cells) {
+      let wrapped = 0;
+      for (const line of cell.code.split('\n')) {
+        wrapped += Math.max(1, Math.ceil(line.length / codeCharsPerLine));
+      }
+      const codePx = wrapped * 22 + 32;
+      total += Math.ceil((codePx + 170) / CELL) + 1;
+    }
+    return Math.min(90, total + lines + 1);
+  }
+  return Math.min(80, 21 * (1 + extraCount) + lines + 1);
 }
 
 function columnWidth(cols: number, mode: LayoutMode): { count: number; width: number } {
@@ -564,6 +578,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
   const [panning, setPanning] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [lag, setLag] = useState({ x: 0, y: 0 });
+  const [settling, setSettling] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const colsRef = useRef(cols);
@@ -597,6 +612,18 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
   } | null>(null);
 
   const cards = useMemo(() => (concept ? buildCards(concept) : []), [concept]);
+
+  // 整理时的弹性回落状态：给卡片加一点延迟与回弹
+  const settleTimerRef = useRef<number | null>(null);
+  const reflowTimerRef = useRef<number | null>(null);
+  const triggerSettle = (): void => {
+    setSettling(true);
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(() => {
+      setSettling(false);
+      settleTimerRef.current = null;
+    }, 900);
+  };
 
   // 概念切换时重置布局、画布平移与编辑态
   useEffect(() => {
@@ -635,20 +662,27 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     if (layoutConceptRef.current === concept.id) return;
     layoutConceptRef.current = concept.id;
     const stored = readStoredLayout(concept.id);
-    setLayout(stored ? normalizeLayout(stored, cols) : buildLayout(cards, cols, 'single'));
+    setLayout(stored ? normalizeLayout(stored, cols) : buildLayout(cards, cols, 'double'));
   }, [concept, cards, cols]);
 
-  // 左右栏收起/展开导致列数变化时，按当前模式重新排版，卡片均匀铺满画布，不留中间空洞
+  // 左右栏收起/展开导致列数变化时，等侧栏过渡结束后自动整理，并带弹性落位
   const prevColsRef = useRef(0);
   useEffect(() => {
     if (cols === 0) return;
     const previousCols = prevColsRef.current;
     prevColsRef.current = cols;
     if (previousCols === 0 || previousCols === cols) return;
-    const current = layoutRef.current;
-    if (!current) return;
-    setLayout(buildLayout(cards, cols, current.mode));
-  }, [cols, cards]);
+    if (reflowTimerRef.current !== null) window.clearTimeout(reflowTimerRef.current);
+    reflowTimerRef.current = window.setTimeout(() => {
+      reflowTimerRef.current = null;
+      const current = layoutRef.current;
+      if (!current) return;
+      const next = buildLayout(cards, cols, current.mode);
+      setLayout(next);
+      if (concept) persistLayout(concept.id, next);
+      triggerSettle();
+    }, 220);
+  }, [cols, cards, concept]);
 
   // 新出现的卡片（如导入更新后）追加到画布底部
   useEffect(() => {
@@ -769,6 +803,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     const next = buildLayout(cards, cols, mode);
     setLayout(next);
     persistLayout(concept.id, next);
+    triggerSettle();
   };
 
   const startEdit = (card: BoardCardModel): void => {
@@ -1002,6 +1037,8 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
   useEffect(() => {
     return () => {
       if (animRafRef.current !== null) cancelAnimationFrame(animRafRef.current);
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+      if (reflowTimerRef.current !== null) window.clearTimeout(reflowTimerRef.current);
     };
   }, []);
 
@@ -1291,7 +1328,7 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
                 {mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏'}
               </button>
             ))}
-            <button type="button" onClick={() => applyMode(layout?.mode ?? 'single')}>
+            <button type="button" onClick={() => applyMode(layout?.mode ?? 'double')}>
               整理
             </button>
             <button type="button" onClick={() => openGraph()} aria-label="打开知识图谱" title="知识图谱">
@@ -1337,7 +1374,9 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
                     key={`${concept.id}:${card.id}`}
                     className={`board-card board-card--${card.type}${
                       activeDragId === card.id ? ' is-dragging' : ''
-                    }${editingId === card.id ? ' is-editing' : ''}`}
+                    }${editingId === card.id ? ' is-editing' : ''}${
+                      settling ? ' is-settling' : ''
+                    }`}
                     style={style}
                     data-card-id={card.id}
                     onDoubleClick={(event) => {

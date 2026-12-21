@@ -1201,8 +1201,8 @@ console.log('after FFN:', blockOut.map((v) => v.toFixed(3)));`,
         ],
       },
       {
-        heading: '视频与课程',
-        body: '课程录像从架构、训练稳定性与推理成本三个角度解释现代 Transformer 的设计取舍。',
+        heading: '',
+        body: '',
         blocks: [
           youtube(
             'lVynu4bo1rY',
