@@ -761,7 +761,7 @@ function AskViewInner() {
 
       <div className="ask-dock">
         <div className="ask-dock__inner">
-          <AskExamples onPick={handleKeyExample} />
+          {!question && !generating && !answer ? <AskExamples onPick={handleKeyExample} /> : null}
           <form className="ask-form" onSubmit={handleSubmit}>
             <span className="ask-form__glyph" aria-hidden="true">
               ✦
