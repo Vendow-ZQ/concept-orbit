@@ -154,6 +154,7 @@ function AskViewInner() {
 
   const timersRef = useRef<number[]>([]);
   const typeTimerRef = useRef<number | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const agentAbortRef = useRef<AbortController | null>(null);
 
   const clearTimers = (): void => {
@@ -578,7 +579,7 @@ function AskViewInner() {
 
   const handleKeyExample = (example: string): void => {
     setInput(example);
-    runQuestion(example);
+    inputRef.current?.focus();
   };
 
   const panelConcept = answer
@@ -766,6 +767,7 @@ function AskViewInner() {
               ✦
             </span>
             <input
+              ref={inputRef}
               type="text"
               value={input}
               onChange={(event) => setInput(event.target.value)}

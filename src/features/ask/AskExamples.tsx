@@ -83,8 +83,8 @@ function ExampleRow({ items, direction, onPick }: RowProps) {
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const el = rowRef.current;
     if (!el) return;
+    // 不在这里捕获指针，否则按钮收不到 click；只有真正开始拖动时才捕获。
     dragRef.current = { startX: event.clientX, startLeft: el.scrollLeft, moved: false };
-    el.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -92,7 +92,10 @@ function ExampleRow({ items, direction, onPick }: RowProps) {
     const drag = dragRef.current;
     if (!el || !drag) return;
     const dx = event.clientX - drag.startX;
-    if (Math.abs(dx) > 4) drag.moved = true;
+    if (!drag.moved && Math.abs(dx) > 4) {
+      drag.moved = true;
+      if (!el.hasPointerCapture(event.pointerId)) el.setPointerCapture(event.pointerId);
+    }
     if (drag.moved) el.scrollLeft = drag.startLeft - dx;
   };
 
