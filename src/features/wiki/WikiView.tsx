@@ -11,19 +11,18 @@ import {
   usePanel,
   type ChangeSet,
   type Concept,
-  type ConceptResource,
   type Evidence,
   type Id,
   type Relation,
-  type RelationKind,
   type ResearchPage,
   type Source,
   type Store,
   type WikiBlock,
 } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
-import { findMentions } from './aliasMatch';
+import { rememberConcept } from '../shell/lastConcept';
 import { ChangePreview } from './ChangePreview';
+import { ConceptReferencePanel } from './ConceptReferencePanel';
 import { ConceptTree } from './ConceptTree';
 import { InlineText } from './rich/InlineText';
 import { FunctionLab } from './rich/FunctionLab';
@@ -33,6 +32,7 @@ import { YouTubeEmbed } from './rich/YouTubeEmbed';
 import { WikiStoreBoundary, WikiStoreProvider, useWikiStore } from './storeBridge';
 import { useSidePanels } from './useSidePanels';
 import { useStoreQuery } from './useStoreQuery';
+import { WorkspaceHeader } from './WorkspaceHeader';
 
 export interface WikiViewProps {
   store?: Store;
@@ -95,12 +95,6 @@ const INTERACTIVE_BLOCKS = new Set<WikiBlock['kind']>([
   'notebook',
   'image',
 ]);
-
-const RELATION_LABEL: Record<RelationKind, string> = {
-  prereq: '前置',
-  applies: '应用',
-  related: '相关',
-};
 
 function readOpen(key: string, fallback: boolean): boolean {
   try {
@@ -486,60 +480,9 @@ function WikiPanelHost() {
   return null;
 }
 
-function ResourceRow({
-  resource,
-  onOpenEvidence,
-}: {
-  resource: ConceptResource;
-  onOpenEvidence: (evidenceId: Id) => void;
-}) {
-  const body = (
-    <>
-      <span className="rail-row__title">{resource.title}</span>
-      {resource.meta ? <span className="rail-row__meta">{resource.meta}</span> : null}
-    </>
-  );
-  if (resource.evidenceId) {
-    return (
-      <li>
-        <button
-          type="button"
-          className="rail-row"
-          onClick={() => onOpenEvidence(resource.evidenceId as Id)}
-        >
-          {body}
-        </button>
-      </li>
-    );
-  }
-  if (resource.href?.startsWith('#')) {
-    return (
-      <li>
-        <a className="rail-row" href={resource.href}>
-          {body}
-        </a>
-      </li>
-    );
-  }
-  if (resource.href) {
-    return (
-      <li>
-        <a className="rail-row" href={resource.href} target="_blank" rel="noreferrer">
-          {body}
-        </a>
-      </li>
-    );
-  }
-  return (
-    <li>
-      <span className="rail-row">{body}</span>
-    </li>
-  );
-}
-
 function WikiBoardInner({ conceptId }: WikiViewProps) {
   const { store, ready } = useWikiStore();
-  const { openConcept, openGraph, openResearch, openEvidence, openSources } = useNavigation();
+  const { openConcept, openGraph } = useNavigation();
 
   const query = useStoreQuery<WikiData>(
     async () => {
@@ -568,6 +511,11 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
   );
 
   const { concept, concepts, relations, evidences, sources, changeSets, pages } = query.data;
+
+  // 记住最近查看的概念，问答页与图谱页的「概念」入口据此跳转
+  useEffect(() => {
+    if (concept) rememberConcept(concept.id);
+  }, [concept]);
 
   const [leftOpen, setLeftOpen] = useState(() => readOpen(LEFT_KEY, true));
   const [rightOpen, setRightOpen] = useState(() => readOpen(RIGHT_KEY, true));
@@ -705,100 +653,6 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
       return { ...previous, cards: nextCards };
     });
   }, [cards, layout, cols]);
-
-  const evidenceById = useMemo(() => {
-    const map = new Map<Id, Evidence>();
-    for (const evidence of evidences) map.set(evidence.id, evidence);
-    for (const changeSet of changeSets) {
-      for (const evidence of changeSet.newEvidence) {
-        if (!map.has(evidence.id)) map.set(evidence.id, evidence);
-      }
-    }
-    return map;
-  }, [evidences, changeSets]);
-
-  const sourceSegment = useMemo(() => {
-    const map = new Map<Id, { source: Source; label: string }>();
-    for (const source of sources) {
-      for (const segment of source.segments) {
-        map.set(segment.id, { source, label: segment.label });
-      }
-    }
-    return map;
-  }, [sources]);
-
-  const conceptEvidence = useMemo(() => {
-    if (!concept) return [] as Evidence[];
-    const ids: Id[] = [];
-    const add = (id: Id): void => {
-      if (!ids.includes(id)) ids.push(id);
-    };
-    for (const relation of relations) {
-      if (relation.from !== concept.id && relation.to !== concept.id) continue;
-      for (const evidenceId of relation.evidenceIds) add(evidenceId);
-    }
-    for (const changeSet of changeSets) {
-      if (changeSet.conceptId !== concept.id || changeSet.status !== 'confirmed') continue;
-      for (const evidence of changeSet.newEvidence) add(evidence.id);
-    }
-    return ids
-      .map((id) => evidenceById.get(id))
-      .filter((evidence): evidence is Evidence => Boolean(evidence));
-  }, [concept, relations, changeSets, evidenceById]);
-
-  const usedInPages = useMemo(() => {
-    if (!concept) return [] as ResearchPage[];
-    const terms = [concept.name, ...concept.aliases]
-      .map((term) => term.normalize('NFKC').toLowerCase().replace(/\s+/gu, ''))
-      .filter(Boolean);
-    return pages.filter((page) =>
-      page.blocks.some((block) => {
-        if (block.kind === 'conceptEmbed') return block.conceptId === concept.id;
-        const text =
-          block.kind === 'paragraph' || block.kind === 'note'
-            ? block.text
-            : block.kind === 'exercise'
-              ? `${block.question} ${block.explanation}`
-              : block.kind === 'compare'
-                ? `${block.title} ${block.rows.map((row) => `${row.left} ${row.right}`).join(' ')}`
-                : block.kind === 'experiment'
-                  ? `${block.title} ${block.observation ?? ''}`
-                  : '';
-        const normalized = text.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
-        return terms.some((term) => normalized.includes(term));
-      })
-    );
-  }, [concept, pages]);
-
-  const usedInMentions = useMemo(() => {
-    if (!concept) return 0;
-    let total = 0;
-    for (const source of sources) {
-      for (const segment of source.segments) {
-        total += findMentions(segment.text, [concept]).length;
-      }
-    }
-    return total;
-  }, [concept, sources]);
-
-  const neighbors = useMemo(() => {
-    if (!concept) return [] as Array<{ concept: Concept; label: string }>;
-    const conceptById = new Map(concepts.map((item) => [item.id, item]));
-    const map = new Map<Id, { concept: Concept; labels: string[] }>();
-    for (const relation of relations) {
-      if (relation.from !== concept.id && relation.to !== concept.id) continue;
-      const otherId = relation.from === concept.id ? relation.to : relation.from;
-      const other = conceptById.get(otherId);
-      if (!other) continue;
-      const entry = map.get(otherId) ?? { concept: other, labels: [] };
-      const label = RELATION_LABEL[relation.kind];
-      if (!entry.labels.includes(label)) entry.labels.push(label);
-      map.set(otherId, entry);
-    }
-    return Array.from(map.values())
-      .map((entry) => ({ concept: entry.concept, label: entry.labels.join('/') }))
-      .sort((a, b) => a.concept.name.localeCompare(b.concept.name, 'zh-CN'));
-  }, [concept, concepts, relations]);
 
   const applyMode = (mode: LayoutMode): void => {
     if (!concept || cards.length === 0 || cols === 0) return;
@@ -1152,10 +1006,6 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
     );
   }
 
-  const resources = concept.wiki.resources ?? [];
-  const localResources = resources.filter((resource) => resource.kind === 'local');
-  const linkResources = resources.filter((resource) => resource.kind !== 'local');
-
   let canvasHeight = 0;
   if (layout) {
     for (const item of Object.values(layout.cards)) {
@@ -1326,53 +1176,62 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
       ) : null}
 
       <main className="board-main">
-        <header className="board-head">
-          <div className="board-head__tools board-head__tools--left">
-            <button
-              type="button"
-              onClick={() => {
-                window.location.hash = '#/ask';
-              }}
-            >
-              问答
-            </button>
-            <button type="button" onClick={() => openGraph()}>
-              图谱
-            </button>
-          </div>
-          <div className="board-head__title">
-            <h1>{concept.name}</h1>
-          </div>
-          <div className="board-head__tools board-head__tools--right">
-            <div className="board-tool-group" role="group" aria-label="卡片栏数">
-              {(['single', 'double', 'triple'] as const).map((mode) => {
-                const label = mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏';
-                const bars = mode === 'single' ? [2] : mode === 'double' ? [2, 9] : [2, 6.5, 11];
-                const width = mode === 'single' ? 12 : mode === 'double' ? 5 : 3;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={layout?.mode === mode ? 'is-active' : undefined}
-                    aria-label={label}
-                    title={label}
-                    onClick={() => applyMode(mode)}
-                  >
-                    <svg className="board-layout-icon" viewBox="0 0 16 16" aria-hidden="true">
-                      {bars.map((x) => (
-                        <rect key={x} x={x} y="3" width={width} height="10" rx="1" />
-                      ))}
-                    </svg>
-                  </button>
-                );
-              })}
-            </div>
-            <span className="board-tools__divider" aria-hidden="true" />
-            <button type="button" onClick={() => applyMode(layout?.mode ?? 'double')}>
-              整理
-            </button>
-          </div>
-        </header>
+        <WorkspaceHeader
+          title={concept.name}
+          leftClosed={!leftOpen}
+          rightClosed={!rightOpen}
+          left={
+            <>
+              <button
+                type="button"
+                className="ws-head__btn"
+                onClick={() => {
+                  window.location.hash = '#/ask';
+                }}
+              >
+                问答
+              </button>
+              <button type="button" className="ws-head__btn" onClick={() => openGraph()}>
+                图谱
+              </button>
+            </>
+          }
+          right={
+            <>
+              <div className="ws-head__group" role="group" aria-label="卡片栏数">
+                {(['single', 'double', 'triple'] as const).map((mode) => {
+                  const label = mode === 'single' ? '单栏' : mode === 'double' ? '双栏' : '三栏';
+                  const bars = mode === 'single' ? [2] : mode === 'double' ? [2, 9] : [2, 6.5, 11];
+                  const width = mode === 'single' ? 12 : mode === 'double' ? 5 : 3;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={`ws-head__btn${layout?.mode === mode ? ' is-active' : ''}`}
+                      aria-label={label}
+                      title={label}
+                      onClick={() => applyMode(mode)}
+                    >
+                      <svg className="ws-layout-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        {bars.map((x) => (
+                          <rect key={x} x={x} y="3" width={width} height="10" rx="1" />
+                        ))}
+                      </svg>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="ws-head__divider" aria-hidden="true" />
+              <button
+                type="button"
+                className="ws-head__btn"
+                onClick={() => applyMode(layout?.mode ?? 'double')}
+              >
+                整理
+              </button>
+            </>
+          }
+        />
 
         <div
           className={`board-canvas-wrap${panning ? ' is-panning' : ''}`}
@@ -1480,121 +1339,16 @@ function WikiBoardInner({ conceptId }: WikiViewProps) {
         }`}
         style={rightOpen ? { width: panels.right.width, flexBasis: panels.right.width } : undefined}
       >
-        <div className="concept-tree">
-          <div className="side-panel__head">
-            <span className="side-panel__title">引用与索引</span>
-            <button
-              type="button"
-              className="side-panel__icon"
-              onClick={() => toggleRight(false)}
-              aria-label="收起引用栏"
-            >
-              ›
-            </button>
-          </div>
-
-          <div className="rail-scroll">
-            <section className="rail-section">
-              <h3>文件</h3>
-              {localResources.length === 0 ? (
-                <p className="side-empty">暂无</p>
-              ) : (
-                <ul className="rail-list">
-                  {localResources.map((resource) => (
-                    <ResourceRow
-                      key={resource.id}
-                      resource={resource}
-                      onOpenEvidence={(evidenceId) => openEvidence(evidenceId, 'wiki')}
-                    />
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="rail-section">
-              <h3>链接</h3>
-              {linkResources.length === 0 ? (
-                <p className="side-empty">暂无</p>
-              ) : (
-                <ul className="rail-list">
-                  {linkResources.map((resource) => (
-                    <ResourceRow
-                      key={resource.id}
-                      resource={resource}
-                      onOpenEvidence={(evidenceId) => openEvidence(evidenceId, 'wiki')}
-                    />
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="rail-section">
-              <h3>引用 {conceptEvidence.length}</h3>
-              {conceptEvidence.length === 0 ? (
-                <p className="side-empty">暂无</p>
-              ) : (
-                <ul className="rail-list">
-                  {conceptEvidence.map((evidence) => {
-                    const info = sourceSegment.get(evidence.segmentId);
-                    return (
-                      <li key={evidence.id}>
-                        <button
-                          type="button"
-                          className="rail-quote"
-                          onClick={() => openEvidence(evidence.id, 'wiki')}
-                        >
-                          <span className="rail-quote__text">{evidence.quote}</span>
-                          <span className="rail-row__meta">
-                            {info ? `${info.source.title} · ${info.label}` : evidence.segmentId}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-
-            <section className="rail-section">
-              <h3>索引</h3>
-              {neighbors.length > 0 ? (
-                <div className="rail-chips">
-                  {neighbors.map(({ concept: neighbor, label }) => (
-                    <button
-                      key={neighbor.id}
-                      type="button"
-                      className="rail-chip"
-                      title={label}
-                      onClick={() => openConcept(neighbor.id)}
-                    >
-                      {neighbor.name}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {usedInPages.length > 0 ? (
-                <ul className="rail-list">
-                  {usedInPages.map((page) => (
-                    <li key={page.id}>
-                      <button type="button" className="rail-row" onClick={() => openResearch(page.id)}>
-                        <span className="rail-row__title">{page.title}</span>
-                        <span className="rail-row__meta">研究页</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {usedInMentions > 0 ? (
-                <button type="button" className="rail-more" onClick={() => openSources()}>
-                  资料提及 {usedInMentions} 处
-                </button>
-              ) : null}
-              {neighbors.length === 0 && usedInPages.length === 0 && usedInMentions === 0 ? (
-                <p className="side-empty">暂无</p>
-              ) : null}
-            </section>
-          </div>
-        </div>
+        <ConceptReferencePanel
+          concept={concept}
+          concepts={concepts}
+          relations={relations}
+          evidences={evidences}
+          sources={sources}
+          changeSets={changeSets}
+          pages={pages}
+          onCollapse={() => toggleRight(false)}
+        />
         <div
           className="side-panel__resize"
           aria-label="调整引用栏宽度"

@@ -1,5 +1,18 @@
 .ask-page {
+  position: relative;
   width: 100%;
+  height: 100%;
+  display: flex;
+  overflow: hidden;
+  background: #fbfaf7;
+  color: var(--ink);
+  animation: page-in 0.32s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+
+.ask-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -8,8 +21,6 @@
     radial-gradient(circle at 12% 8%, rgba(15, 123, 138, 0.06), transparent 32%),
     radial-gradient(circle at 88% 0%, rgba(240, 180, 90, 0.08), transparent 30%),
     #fbfaf7;
-  color: var(--ink);
-  animation: page-in 0.32s cubic-bezier(0.22, 0.8, 0.24, 1) both;
 }
 
 .ask-head {
@@ -108,7 +119,7 @@
 
 .ask-agent-panel {
   position: absolute;
-  top: calc(100% + 8px);
+  top: 58px;
   right: 28px;
   z-index: 30;
   width: 372px;

@@ -2,13 +2,25 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
-import type { Concept, Relation } from '../../contracts';
+import type {
+  ChangeSet,
+  Concept,
+  Evidence,
+  Relation,
+  ResearchPage,
+  Source,
+} from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
+import { readLastConceptId } from '../shell/lastConcept';
+import { ConceptReferencePanel } from '../wiki/ConceptReferencePanel';
+import { ConceptTree } from '../wiki/ConceptTree';
 import { Latex } from '../wiki/rich/Latex';
 import { NotebookCell } from '../wiki/rich/NotebookCell';
 import { YouTubeEmbed } from '../wiki/rich/YouTubeEmbed';
 import { WikiStoreBoundary, useWikiStore } from '../wiki/storeBridge';
+import { useSidePanels } from '../wiki/useSidePanels';
 import { useStoreQuery } from '../wiki/useStoreQuery';
+import { WorkspaceHeader } from '../wiki/WorkspaceHeader';
 import {
   fetchServerAgentStatus,
   readRuntimeAgentConfig,
@@ -27,9 +39,30 @@ import {
   type AskGraphNode,
 } from './answers';
 import '../wiki/wiki.css';
+import '../wiki/board.css';
 import './ask.css';
 
 const EXAMPLES = ['什么是 SGLang？', '什么是 KV Cache？', '什么是 Attention？'];
+
+const LEFT_KEY = 'concept-orbit:ask-left';
+const RIGHT_KEY = 'concept-orbit:ask-right';
+
+function readOpen(key: string, fallback: boolean): boolean {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value === '1';
+  } catch {
+    return fallback;
+  }
+}
+
+function writeOpen(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    // 忽略隐私模式写入失败
+  }
+}
 
 interface GraphLayout {
   positions: Map<string, { x: number; y: number }>;
@@ -56,15 +89,50 @@ function layoutGraph(nodes: AskGraphNode[]): GraphLayout {
 function AskViewInner() {
   const { store, ready } = useWikiStore();
   const { openConcept, openGraph } = useNavigation();
-  const query = useStoreQuery<{ concepts: Concept[]; relations: Relation[] }>(
+  const query = useStoreQuery<{
+    concepts: Concept[];
+    relations: Relation[];
+    evidences: Evidence[];
+    sources: Source[];
+    changeSets: ChangeSet[];
+    pages: ResearchPage[];
+  }>(
     async () => {
-      const [concepts, relations] = await Promise.all([store.getConcepts(), store.getRelations()]);
-      return { concepts, relations };
+      const [concepts, relations, evidences, sources, changeSets, pages] = await Promise.all([
+        store.getConcepts(),
+        store.getRelations(),
+        store.getEvidence(),
+        store.getSources(),
+        store.getChangeSets(),
+        store.getPages(),
+      ]);
+      return { concepts, relations, evidences, sources, changeSets, pages };
     },
     [store],
-    { concepts: [] as Concept[], relations: [] as Relation[] }
+    {
+      concepts: [] as Concept[],
+      relations: [] as Relation[],
+      evidences: [] as Evidence[],
+      sources: [] as Source[],
+      changeSets: [] as ChangeSet[],
+      pages: [] as ResearchPage[],
+    }
   );
-  const { concepts, relations } = query.data;
+  const { concepts, relations, evidences, sources, changeSets, pages } = query.data;
+
+  const [leftOpen, setLeftOpen] = useState(() => readOpen(LEFT_KEY, true));
+  const [rightOpen, setRightOpen] = useState(() => readOpen(RIGHT_KEY, true));
+  const panels = useSidePanels('ask');
+
+  const toggleLeft = (value: boolean): void => {
+    setLeftOpen(value);
+    writeOpen(LEFT_KEY, value);
+  };
+
+  const toggleRight = (value: boolean): void => {
+    setRightOpen(value);
+    writeOpen(RIGHT_KEY, value);
+  };
 
   const [input, setInput] = useState('');
   const [question, setQuestion] = useState('');
@@ -532,53 +600,103 @@ function AskViewInner() {
     runQuestion(example);
   };
 
+  const panelConcept = answer
+    ? concepts.find((item) => item.id === answer.conceptId) ?? answer.concept
+    : null;
+
   return (
     <div className="ask-page">
-      <header className="ask-head">
-        <div className="ask-head__left">
-          <a className="ask-back" href="#/graph" aria-label="返回知识图谱" title="返回知识图谱">
-            ←
-          </a>
-          <h1>知识问答</h1>
-          <button
-            type="button"
-            className={`ask-agent-pill${agentOnline ? ' is-online' : ''}`}
-            onClick={toggleAgentPanel}
-            aria-expanded={agentOpen}
-            title="配置知识问答 LLM Agent"
-          >
-            <span className="ask-agent-pill__dot" aria-hidden="true" />
-            {agentLabel}
-          </button>
-        </div>
-        <div className="ask-head__actions">
-          <button
-            type="button"
-            className="ask-btn"
-            onClick={handleArrange}
-            disabled={!answer || answer.cards.length === 0}
-          >
-            整理
-          </button>
-          {saved && answer ? (
+      <aside
+        className={`side-panel side-panel--left${leftOpen ? '' : ' side-panel--closed'}${
+          panels.left.dragging ? ' side-panel--resizing' : ''
+        }`}
+        style={leftOpen ? { width: panels.left.width, flexBasis: panels.left.width } : undefined}
+      >
+        <ConceptTree
+          concepts={concepts}
+          activeId={panelConcept?.id}
+          onOpenConcept={(nextId) => openConcept(nextId)}
+          onCollapse={() => toggleLeft(false)}
+        />
+        <div
+          className="side-panel__resize"
+          aria-label="调整概念栏宽度"
+          {...panels.left.resizerProps}
+        />
+      </aside>
+      {!leftOpen ? (
+        <button
+          type="button"
+          className="side-tab side-tab--left"
+          aria-label="展开概念栏"
+          onClick={() => toggleLeft(true)}
+        >
+          ›
+        </button>
+      ) : null}
+
+      <main className="ask-main">
+        <WorkspaceHeader
+          title="知识问答"
+          titleExtra={
             <button
               type="button"
-              className="ask-btn ask-btn--primary"
-              onClick={() => openConcept(answer.conceptId)}
+              className={`ask-agent-pill${agentOnline ? ' is-online' : ''}`}
+              onClick={toggleAgentPanel}
+              aria-expanded={agentOpen}
+              title="配置知识问答 LLM Agent"
             >
-              打开词条
+              <span className="ask-agent-pill__dot" aria-hidden="true" />
+              {agentLabel}
             </button>
-          ) : (
-            <button
-              type="button"
-              className="ask-btn ask-btn--primary"
-              onClick={() => void handleSave()}
-              disabled={!answer || generating || saving || !ready}
-            >
-              {saving ? '保存中…' : '保存'}
-            </button>
-          )}
-        </div>
+          }
+          leftClosed={!leftOpen}
+          rightClosed={!rightOpen}
+          left={
+            <>
+              <button
+                type="button"
+                className="ws-head__btn"
+                onClick={() => openConcept(readLastConceptId())}
+              >
+                概念
+              </button>
+              <button type="button" className="ws-head__btn" onClick={() => openGraph()}>
+                图谱
+              </button>
+            </>
+          }
+          right={
+            <>
+              <button
+                type="button"
+                className="ws-head__btn"
+                onClick={handleArrange}
+                disabled={!answer || answer.cards.length === 0}
+              >
+                整理
+              </button>
+              {saved && answer ? (
+                <button
+                  type="button"
+                  className="ws-head__btn ws-head__btn--primary"
+                  onClick={() => openConcept(answer.conceptId)}
+                >
+                  打开词条
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ws-head__btn ws-head__btn--primary"
+                  onClick={() => void handleSave()}
+                  disabled={!answer || generating || saving || !ready}
+                >
+                  {saving ? '保存中…' : '保存'}
+                </button>
+              )}
+            </>
+          }
+        />
         {agentOpen ? (
           <div className="ask-agent-panel" role="dialog" aria-label="LLM Agent 配置">
             <h3>LLM Agent 配置</h3>
@@ -632,9 +750,8 @@ function AskViewInner() {
             </div>
           </div>
         ) : null}
-      </header>
 
-      <div className="ask-scroll">
+        <div className="ask-scroll">
         {answer ? (
           <>
             <div className={`ask-answer-head ask-answer-head--${layoutMode}`}>
@@ -705,6 +822,40 @@ function AskViewInner() {
           ) : null}
         </div>
       </div>
+      </main>
+
+      <aside
+        className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}${
+          panels.right.dragging ? ' side-panel--resizing' : ''
+        }`}
+        style={rightOpen ? { width: panels.right.width, flexBasis: panels.right.width } : undefined}
+      >
+        <ConceptReferencePanel
+          concept={panelConcept}
+          concepts={concepts}
+          relations={relations}
+          evidences={evidences}
+          sources={sources}
+          changeSets={changeSets}
+          pages={pages}
+          onCollapse={() => toggleRight(false)}
+        />
+        <div
+          className="side-panel__resize"
+          aria-label="调整引用栏宽度"
+          {...panels.right.resizerProps}
+        />
+      </aside>
+      {!rightOpen ? (
+        <button
+          type="button"
+          className="side-tab side-tab--right"
+          aria-label="展开引用栏"
+          onClick={() => toggleRight(true)}
+        >
+          ‹
+        </button>
+      ) : null}
     </div>
   );
 }

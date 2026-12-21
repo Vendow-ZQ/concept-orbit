@@ -450,10 +450,19 @@
 
 /* ---------- 力导向图谱 ---------- */
 
-.fg-stage {
+.fg-main {
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fbfaf7;
+}
+
+.fg-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   position: relative;
   background: #fbfaf7;
 }

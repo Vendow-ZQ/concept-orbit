@@ -32,7 +32,8 @@ LLM Agent 支持两种接入方式：服务端通过 `.env.local` 或部署平�
 ### 1. 知识问答 `#/ask`
 
 - 提问栏固定在页面底部，宽度与卡片列一致；上方是冷启动示例按钮，界面没有多余说明文字。
-- 头部只保留返回、标题、Agent 状态标签，以及「整理」「保存」两个动作；问题标题区域与卡片列等宽对齐，不显示「已生成 N 张卡片」「已保存到知识库」等计数与提示，保存后的跳转由头部「打开词条」按钮承接。
+- 与概念页、图谱页共用同一套题头：左侧「概念」「图谱」入口，中间「知识问答」与 Agent 状态标签，右侧「整理」「保存」；页面左右分别是概念侧栏与「引用与索引」侧栏，均可收起与拖拽调宽。
+- 问题标题区域与卡片列等宽对齐，不显示「已生成 N 张卡片」「已保存到知识库」等计数与提示，保存后的跳转由头部「打开词条」按钮承接。
 - 输入问题后，Agent 按顺序生成并展示知识卡片：
   1. 一句话定义
   2. 图解卡片（自动生成概念结构图）
@@ -49,7 +50,8 @@ LLM Agent 支持两种接入方式：服务端通过 `.env.local` 或部署平�
 
 ### 2. 知识图谱 `#/graph`
 
-- 打开即是一张铺满视口的动态图谱，没有旧顶栏、旧导航和说明卡片。
+- 与另外两页共用同一套题头：左侧「概念」「问答」入口，中间产品标题「Concept Orbit」，右侧「图谱设置」开关；标题栏下方是铺满视口的动态图谱。
+- 三个主页面（概念图板 / 知识问答 / 知识图谱）通过题头左侧按钮可任意互跳。
 - **力导向动态图**：节点可拖动，位置不是绝对坐标，而是由斥力、弹簧拉力、向心力与碰撞共同维持的相对平衡；松开后继续松弛。
 - 悬停节点会高亮相邻节点与连线并淡化其余节点；滚轮缩放带缓动插值，空白处按住可上下左右平移，并带惯性滑行与轻微延迟跟随。
 - **左栏 · 概念树**：按「基础概念 / 注意力机制 / Transformer 架构 / 生成与解码 / 训练目标」分组，可折叠、可搜索，列表上下贯通。
@@ -178,8 +180,8 @@ concept-orbit/
 │  ├─ platform/store/                # IdbStore / MemoryStore / StoreProvider / seed
 │  ├─ features/
 │  │  ├─ ask/                        # AskView、answers、agentClient、agentPrompt、样式
-│  │  ├─ wiki/                       # KnowledgeGraph、WikiView（点阵图板）、ConceptTree、
-│  │  │                              # useSidePanels（侧栏拖拽宽度）、SourcesView、导入与更新预览
+│  │  ├─ wiki/                       # KnowledgeGraph、WikiView（点阵图板）、WorkspaceHeader（统一题头）、
+│  │  │                              # ConceptTree、ConceptReferencePanel、useSidePanels、SourcesView
 │  │  ├─ shell/                      # AppShell、NavigationProvider、useResizableWidth
 │  │  ├─ graph/                      # 局部图、关系列表、边证据、布局
 │  │  ├─ dynamic/                    # 块渲染、温度实验、流式事件、本地脚本

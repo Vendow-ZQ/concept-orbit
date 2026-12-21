@@ -3,11 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 import type { Concept, Id, Relation, RelationKind, Store } from '../../contracts';
 import { useNavigation } from '../shell/NavigationProvider';
+import { readLastConceptId } from '../shell/lastConcept';
 import { ConceptTree } from './ConceptTree';
 import { WikiStoreBoundary, useWikiStore } from './storeBridge';
 import { useStoreQuery } from './useStoreQuery';
 import { useForceGraph, type ForceSettings } from './useForceGraph';
 import { useSidePanels } from './useSidePanels';
+import { WorkspaceHeader } from './WorkspaceHeader';
 
 export interface KnowledgeGraphViewProps {
   store?: Store;
@@ -473,10 +475,42 @@ function KnowledgeGraphInner() {
         </button>
       ) : null}
 
-      <div className="fg-stage" ref={stageRef}>
-        <a className="fg-ask-link" href="#/ask" title="打开知识问答">
-          <span aria-hidden="true">✦</span> 知识问答
-        </a>
+      <main className="fg-main">
+        <WorkspaceHeader
+          title="Concept Orbit"
+          leftClosed={!leftOpen}
+          rightClosed={!rightOpen}
+          left={
+            <>
+              <button
+                type="button"
+                className="ws-head__btn"
+                onClick={() => openConcept(readLastConceptId())}
+              >
+                概念
+              </button>
+              <button
+                type="button"
+                className="ws-head__btn"
+                onClick={() => {
+                  window.location.hash = '#/ask';
+                }}
+              >
+                问答
+              </button>
+            </>
+          }
+          right={
+            <button
+              type="button"
+              className={`ws-head__btn${rightOpen ? ' is-active' : ''}`}
+              onClick={() => toggleRight(!rightOpen)}
+            >
+              图谱设置
+            </button>
+          }
+        />
+        <div className="fg-stage" ref={stageRef}>
         <svg
           ref={svgRef}
           className="fg-svg"
@@ -565,7 +599,8 @@ function KnowledgeGraphInner() {
             })}
           </g>
         </svg>
-      </div>
+        </div>
+      </main>
 
       <aside
         className={`side-panel side-panel--right${rightOpen ? '' : ' side-panel--closed'}${
