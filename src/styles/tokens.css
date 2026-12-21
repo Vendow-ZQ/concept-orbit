@@ -1,0 +1,27 @@
+:root {
+  --bg: #faf7f1; /* 暖白纸面 */
+  --surface: #ffffff;
+  --ink: #1e2328; /* 墨色正文 */
+  --ink-muted: #5b6470;
+  --accent: #0e7c86; /* 青蓝强调 */
+  --accent-strong: #0a5f68;
+  --border: #e6e0d4;
+  --danger: #b42318;
+  --radius: 10px;
+  --font-sans: -apple-system, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  --reading-width: 800px; /* 740–880 之间 */
+  --left-nav: 180px;
+  --right-panel: 340px;
+  --top-bar: 52px;
+
+  /* 派生令牌（仅用变量组合，不引入新色值） */
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --shadow-panel: 0 12px 32px rgba(30, 35, 40, 0.16);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+}
